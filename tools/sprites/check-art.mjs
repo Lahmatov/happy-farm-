@@ -65,9 +65,10 @@ for (const name of [...TILES, ...Object.keys(RATIO)]) {
   let png;
   try { png = readPng(file); } catch (e) { bad(e.message); continue; }
   const { width: w, height: h } = png;
-  if (statSync(file).size > MAX_BYTES) bad(`больше 400 КБ (${Math.round(statSync(file).size / 1024)} КБ)`);
+  const bytes = statSync(file).size;
+  if (bytes > MAX_BYTES) bad(`больше 400 КБ (${Math.round(bytes / 1024)} КБ)`);
   // An opaque or checkerboard "transparent" background shows up in the corners.
-  const corners = [[0, 0], [w - 1, 0], [0, h - 1]].filter(([x, y]) => png.alpha(x, y) > 8);
+  const corners = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]].filter(([x, y]) => png.alpha(x, y) > 8);
   if (corners.length) bad('фон не прозрачный (углы картинки закрашены)');
   if (TILES.includes(name)) {
     if (w !== h) bad(`холст не квадратный (${w}x${h})`);
