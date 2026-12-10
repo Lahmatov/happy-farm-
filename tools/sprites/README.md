@@ -22,5 +22,7 @@ node tools/sprites/preview.mjs app/assets/sprites /tmp/sheet.png 6   # contact s
 - Adding a sprite: draw it in `art.mjs`, register it in `build.mjs`, add its name to
   `Sprites.names` in `app/lib/src/sprites.dart` (a test decodes every name, so a typo fails).
 - Adding a crop or animal also needs the server catalog entry and a client mapping.
+- Replacing the art with externally made PNGs: follow `docs/art-handoff/README.md` and run
+  `node tools/sprites/check-art.mjs <folder>` on the new files before copying them in.
 
 Originality: nothing here is traced or copied from the original VK game or from any other game.
