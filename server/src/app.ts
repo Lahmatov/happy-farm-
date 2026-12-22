@@ -42,11 +42,19 @@ export function createApp(game: Game): Server {
       if (route === 'POST /harvest') return send(200, game.harvest(auth(), int(body.plot, 'plot')));
       if (route === 'POST /unlock-plot') return send(200, game.unlockPlot(auth()));
       if (route === 'GET /friends') return send(200, game.friends(auth()));
-      if (route === 'POST /friends') return send(200, game.addFriend(auth(), String(body.name ?? '')));
+      if (route === 'POST /friends') return send(200, game.requestFriend(auth(), String(body.name ?? '')));
+      if (route === 'GET /friend-requests') return send(200, game.friendRequests(auth()));
       let m = url.pathname.match(/^\/friends\/(\d+)\/farm$/);
       if (m && req.method === 'GET') return send(200, game.friendFarm(auth(), Number(m[1])));
       m = url.pathname.match(/^\/friends\/(\d+)\/steal$/);
       if (m && req.method === 'POST') return send(200, game.steal(auth(), Number(m[1]), int(body.plot, 'plot')));
+      m = url.pathname.match(/^\/friends\/(\d+)\/remove$/);
+      if (m && req.method === 'POST') return send(200, game.removeFriend(auth(), Number(m[1])));
+      m = url.pathname.match(/^\/friend-requests\/(\d+)\/(accept|decline)$/);
+      if (m && req.method === 'POST') {
+        const id = Number(m[1]);
+        return send(200, m[2] === 'accept' ? game.acceptFriend(auth(), id) : game.declineFriend(auth(), id));
+      }
       send(404, { error: 'not found' });
     } catch (e) {
       if (e instanceof GameError) return send(e.status, { error: e.message });

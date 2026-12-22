@@ -237,22 +237,72 @@ export class Game {
     return !!this.db.prepare('SELECT 1 FROM friends WHERE user_id = ? AND friend_id = ?').get(a, b);
   }
 
-  addFriend(userId: number, friendName: string) {
+  /**
+   * Asks `friendName` to be friends. They become friends only once the other side agrees:
+   * by accepting, or because they had already sent a request of their own.
+   */
+  requestFriend(userId: number, friendName: string) {
     return this.tx(() => {
       const f = this.findByName(friendName.trim());
       if (!f) throw new GameError(404, 'user not found');
       if (f.id === userId) throw new GameError(400, 'cannot befriend yourself');
-      const ins = this.db.prepare('INSERT OR IGNORE INTO friends VALUES (?, ?)');
-      ins.run(userId, f.id); // friendship is mutual, as in VK
-      ins.run(f.id, userId);
+      if (this.hasRequest(f.id, userId)) this.befriend(userId, f.id);
+      else if (!this.areFriends(userId, f.id)) {
+        this.db.prepare('INSERT OR IGNORE INTO friend_requests VALUES (?, ?)').run(userId, f.id);
+      }
+      return { status: this.areFriends(userId, f.id) ? 'friends' : 'sent', friends: this.friends(userId) };
+    });
+  }
+
+  private hasRequest(fromId: number, toId: number): boolean {
+    return !!this.db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ?').get(fromId, toId);
+  }
+
+  private deleteRequests(a: number, b: number): void {
+    this.db.prepare('DELETE FROM friend_requests WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)').run(a, b, b, a);
+  }
+
+  private befriend(a: number, b: number): void {
+    const ins = this.db.prepare('INSERT OR IGNORE INTO friends VALUES (?, ?)');
+    ins.run(a, b);
+    ins.run(b, a);
+    this.deleteRequests(a, b);
+  }
+
+  /** Requests waiting for this player's answer. */
+  friendRequests(userId: number) {
+    return this.players('SELECT u.id, u.name, u.xp FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ORDER BY u.name', userId);
+  }
+
+  acceptFriend(userId: number, fromId: number) {
+    return this.tx(() => {
+      if (this.hasRequest(fromId, userId)) this.befriend(userId, fromId);
+      // Already friends: a repeated tap or a retry after a lost reply, not an error.
+      else if (!this.areFriends(userId, fromId)) throw new GameError(404, 'no such request');
+      return this.friends(userId);
+    });
+  }
+
+  declineFriend(userId: number, fromId: number) {
+    this.db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?').run(fromId, userId);
+    return this.friendRequests(userId);
+  }
+
+  removeFriend(userId: number, friendId: number) {
+    return this.tx(() => {
+      this.db.prepare('DELETE FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)')
+        .run(userId, friendId, friendId, userId);
+      this.deleteRequests(userId, friendId);
       return this.friends(userId);
     });
   }
 
   friends(userId: number) {
-    return this.db.prepare(
-      'SELECT u.id, u.name, u.xp FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.name',
-    ).all(userId).map((r: any) => ({ id: r.id, name: r.name, level: levelForXp(r.xp) }));
+    return this.players('SELECT u.id, u.name, u.xp FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.name', userId);
+  }
+
+  private players(sql: string, userId: number) {
+    return this.db.prepare(sql).all(userId).map((r: any) => ({ id: r.id, name: r.name, level: levelForXp(r.xp) }));
   }
 
   friendFarm(userId: number, friendId: number) {

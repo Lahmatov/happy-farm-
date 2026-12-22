@@ -66,6 +66,12 @@ const MIGRATIONS: string[] = [
   UPDATE users SET name_key = name_key(name);
   UPDATE users SET name_key = NULL WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY name_key);
   CREATE UNIQUE INDEX users_name_key ON users (name_key)`,
+  // 4: friendship needs consent. Rows in "friends" stay as they are; new ones come from here.
+  `CREATE TABLE friend_requests (
+    from_id INTEGER NOT NULL REFERENCES users(id),
+    to_id INTEGER NOT NULL REFERENCES users(id),
+    PRIMARY KEY (from_id, to_id)
+  )`,
 ];
 
 function migrate(db: DatabaseSync): void {

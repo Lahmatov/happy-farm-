@@ -9,6 +9,10 @@ function setup() {
   return { game, advance: (s: number) => { t += s; } };
 }
 const id = (g: Game, token: string) => g.authenticate(token);
+const befriend = (g: Game, a: number, b: number) => {
+  g.requestFriend(a, g.farm(b).name);
+  g.acceptFriend(b, a);
+};
 
 test('plant, wait, harvest pays coins and xp', () => {
   const { game, advance } = setup();
@@ -38,7 +42,7 @@ test('stealing needs friendship, once per thief, capped at 50%', () => {
   game.plant(a, 0, 'radish');
   advance(60);
   assert.throws(() => game.steal(b, a, 0), /not friends/);
-  game.addFriend(b, 'Anna');
+  befriend(game, b, a);
   const s = game.steal(b, a, 0);
   assert.equal(s.amount, 1);
   assert.throws(() => game.steal(b, a, 0), /already stolen/);
@@ -54,7 +58,7 @@ test('cap on total stolen share', () => {
   let stolen = 0;
   for (let i = 0; i < 8; i++) {
     const t = id(game, game.register(`Thief${i}`).token);
-    game.addFriend(t, 'Anna');
+    befriend(game, t, a);
     try { game.steal(t, a, 0); stolen++; } catch (e) { assert.ok(e instanceof GameError); }
   }
   assert.equal(stolen, 5);
@@ -118,7 +122,7 @@ test('a friend is found whatever the case of the typed name', () => {
   const { game } = setup();
   game.register('Анна');
   const b = id(game, game.register('Борис').token);
-  assert.deepEqual(game.addFriend(b, ' анна ').map((f) => f.name), ['Анна']);
+  assert.equal(game.requestFriend(b, ' анна ').status, 'sent');
 });
 
 test('a failure in the middle of an operation leaves nothing half-done', () => {
@@ -128,11 +132,12 @@ test('a failure in the middle of an operation leaves nothing half-done', () => {
   const a = id(game, game.register('Anna').token);
   const b = id(game, game.register('Boris').token);
   const c = id(game, game.register('Clara').token);
-  game.addFriend(b, 'Anna');
+  befriend(game, b, a);
+  game.requestFriend(c, 'Anna');
   game.plant(a, 0, 'radish');
   game.buyAnimal(a, 0, 'chicken');
   t += 600;
-  const snapshot = () => JSON.stringify(['users', 'plots', 'animals', 'steals', 'friends'].map((table) => db.prepare(`SELECT * FROM ${table}`).all()));
+  const snapshot = () => JSON.stringify(['users', 'plots', 'animals', 'steals', 'friends', 'friend_requests'].map((table) => db.prepare(`SELECT * FROM ${table}`).all()));
 
   // Each trigger breaks a later write of the operation, after an earlier one has succeeded.
   const cases: [string, string, () => unknown][] = [
@@ -142,7 +147,8 @@ test('a failure in the middle of an operation leaves nothing half-done', () => {
     ['harvest', 'UPDATE ON plots', () => game.harvest(a, 0)],
     ['buyAnimal', 'INSERT ON animals', () => game.buyAnimal(b, 0, 'chicken')],
     ['collectAnimal', 'UPDATE ON animals', () => game.collectAnimal(a, 0)],
-    ['addFriend', `INSERT ON friends WHEN NEW.user_id = ${a}`, () => game.addFriend(c, 'Anna')],
+    ['acceptFriend', 'DELETE ON friend_requests', () => game.acceptFriend(a, c)],
+    ['removeFriend', `DELETE ON friends WHEN OLD.user_id = ${b}`, () => game.removeFriend(a, b)],
   ];
   for (const [name, when, run] of cases) {
     const before = snapshot();

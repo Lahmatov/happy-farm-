@@ -29,7 +29,12 @@
 | GET | `/animal-catalog` | Список животных |
 | POST | `/animals/buy {slot, kind}` | Купить животное в загон |
 | POST | `/animals/collect {slot}` | Собрать продукт |
-| GET/POST | `/friends` | Друзья / добавить `{name}` (дружба взаимная) |
+| GET | `/friends` | Друзья |
+| POST | `/friends {name}` | Отправить заявку в друзья → `{status: "sent" или "friends", friends}` |
+| GET | `/friend-requests` | Входящие заявки |
+| POST | `/friend-requests/:id/accept` | Принять заявку → список друзей |
+| POST | `/friend-requests/:id/decline` | Отклонить заявку → оставшиеся заявки |
+| POST | `/friends/:id/remove` | Удалить из друзей (у обоих) → список друзей |
 | GET | `/friends/:id/farm` | Ферма друга |
 | POST | `/friends/:id/steal {plot}` | Украсть у друга (по 10%, максимум 50% с грядки, один раз на вора) |
 

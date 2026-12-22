@@ -109,8 +109,21 @@ class ApiClient {
 
   Future<List<Friend>> friends() => _call('GET', '/friends', _friends);
 
-  /// Friendship is mutual, as in VK.
-  Future<List<Friend>> addFriend(String name) => _call('POST', '/friends', _friends, {'name': name});
+  /// Sends a friend request. [accepted] is true when they are friends right away, because
+  /// the other player had already asked us (or we were friends before).
+  Future<({bool accepted, List<Friend> friends})> requestFriend(String name) => _call('POST', '/friends', (j) {
+        j as Map<String, dynamic>;
+        return (accepted: j['status'] as String == 'friends', friends: _friends(j['friends']));
+      }, {'name': name});
+
+  /// Players waiting for our answer.
+  Future<List<Friend>> friendRequests() => _call('GET', '/friend-requests', _friends);
+
+  /// Returns the updated list of friends.
+  Future<List<Friend>> acceptFriend(int id) => _call('POST', '/friend-requests/$id/accept', _friends);
+
+  /// Returns the requests that are still waiting.
+  Future<List<Friend>> declineFriend(int id) => _call('POST', '/friend-requests/$id/decline', _friends);
 
   Future<Farm> friendFarm(int friendId) => _call('GET', '/friends/$friendId/farm', _farm);
 
