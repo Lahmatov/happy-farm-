@@ -36,7 +36,7 @@ test('migration 3 keeps every player when names already differ only by case', ()
     CREATE TABLE animals (user_id INTEGER NOT NULL REFERENCES users(id), slot INTEGER NOT NULL, kind TEXT NOT NULL,
       last_collected_at INTEGER NOT NULL, PRIMARY KEY (user_id, slot));
     INSERT INTO users (name, token, coins, unlocked_plots) VALUES
-      ('анна', 't1', 1, 6), ('Анна', 't2', 2, 6), ('АННА', 't3', 3, 6), ('bob' || char(10), 't4', 4, 6), ('Вера', 't5', 5, 6);
+      ('анна', 't1', 101, 6), ('Анна', 't2', 102, 6), ('АННА', 't3', 103, 6), ('bob' || char(10), 't4', 104, 6), ('Вера', 't5', 105, 6);
     PRAGMA user_version = 2;`);
   old.close();
 
@@ -45,7 +45,7 @@ test('migration 3 keeps every player when names already differ only by case', ()
   const names = ['анна', 'Анна', 'АННА', 'bob\n', 'Вера'];
   names.forEach((name, i) => {
     const farm = game.farm(game.authenticate(`t${i + 1}`));
-    assert.deepEqual([farm.name, farm.coins], [name, i + 1]);
+    assert.deepEqual([farm.name, farm.coins], [name, i + 101]);
   });
   // Old twins are still found by their exact name, but nobody can add one more.
   const vera = game.authenticate('t5');
