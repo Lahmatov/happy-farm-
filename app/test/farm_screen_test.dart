@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:happy_farm/src/api.dart';
 import 'package:happy_farm/src/farm_screen.dart';
 import 'package:happy_farm/src/models.dart';
+import 'package:happy_farm/src/widgets.dart';
 import 'helpers.dart';
 
 Map<String, dynamic> plotJson(int i) =>
@@ -15,6 +17,7 @@ Map<String, dynamic> plotJson(int i) =>
 void main() {
   animalTests();
   staleAfterLostReply();
+  robustnessTests();
   testWidgets('tapping an empty plot opens the seed picker and plants', (tester) async {
     final farmJson = {
       'id': 1, 'name': 'Anna', 'coins': 200, 'xp': 0, 'level': 1, 'plotUnlockPrice': 500, 'serverTime': 1000,
@@ -196,6 +199,88 @@ void animalTests() {
       {'slot': 0}
     ]);
     expect(find.text('240'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+void robustnessTests() {
+  http.Response json(Object o) => http.Response.bytes(utf8.encode(jsonEncode(o)), 200);
+  const radish = [
+    {'id': 'radish', 'name': 'Редис', 'seedPrice': 10, 'growSeconds': 60, 'yieldCount': 10, 'sellPrice': 2, 'xp': 5, 'unlockLevel': 1},
+  ];
+  Map<String, dynamic> farm({bool ripe = false}) => {
+        'id': 1, 'name': 'Anna', 'coins': 200, 'xp': 0, 'level': 1, 'plotUnlockPrice': 500, 'serverTime': 1000,
+        'plots': [
+          for (var i = 0; i < 24; i++)
+            i == 0 && ripe ? {...plotJson(0), 'cropId': 'radish', 'plantedAt': 900, 'readyAt': 960} : plotJson(i),
+        ],
+      };
+  Future<void> frames(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('a double tap on a ripe plot harvests once', (tester) async {
+    var harvests = 0;
+    final reply = Completer<http.Response>();
+    final api = ApiClient(
+      baseUrl: 'http://x',
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('catalog')) return json([]);
+        harvests++;
+        return reply.future;
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(farm(ripe: true)))));
+    await frames(tester);
+    await tester.tapAt(plotTap(tester, 0));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(plotTap(tester, 0));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(harvests, 1);
+    reply.complete(json({'farm': farm(), 'earned': 20, 'xp': 5, 'levelUp': false}));
+    await frames(tester);
+    expect(find.text('+20 монет, +5 опыта'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a seed catalog that failed at start is loaded again when needed', (tester) async {
+    var calls = 0;
+    final api = ApiClient(
+      baseUrl: 'http://x',
+      client: MockClient((req) async {
+        if (req.url.path == '/catalog') {
+          if (calls++ == 0) throw http.ClientException('offline');
+          return json(radish);
+        }
+        return json([]);
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(farm()))));
+    await frames(tester);
+    await tester.tapAt(plotTap(tester, 0));
+    await frames(tester);
+    expect(find.text('Редис'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('large system text does not break the farm or the shop on a small phone', (tester) async {
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = ApiClient(baseUrl: 'http://x', client: MockClient((req) async => json(req.url.path == '/catalog' ? radish : [])));
+    await tester.pumpWidget(MaterialApp(
+      theme: farmTheme(),
+      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: const TextScaler.linear(2)), child: child!),
+      home: FarmScreen(api: api, initial: Farm.fromJson({...farm(), 'coins': 1234567})),
+    ));
+    await frames(tester);
+    await tester.tapAt(plotTap(tester, 0));
+    await frames(tester);
+    expect(find.text('Редис'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 }

@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:happy_farm/src/api.dart';
 import 'package:happy_farm/src/login_screen.dart';
 import 'package:happy_farm/src/models.dart';
+import 'package:happy_farm/src/widgets.dart';
 
 void main() {
   testWidgets('a Keychain failure does not strand a freshly registered player', (tester) async {
@@ -26,7 +27,7 @@ void main() {
       ),
     ));
     await tester.enterText(find.byType(TextField), 'Anna');
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byType(GameButton));
     await tester.pump();
     await tester.pump();
     expect(loggedIn?.name, 'Anna');
@@ -40,9 +41,12 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: LoginScreen(api: api, saveToken: (_) async {}, onLoggedIn: (_) {}),
     ));
-    expect(find.text('Ферма 2007'), findsOneWidget);
+    // The outline copies of the title are hidden from VoiceOver.
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Ферма 2007'), findsOneWidget);
+    semantics.dispose();
     await tester.enterText(find.byType(TextField), 'Anna');
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byType(GameButton));
     await tester.pump();
     await tester.pump();
     expect(find.text('Это имя уже занято'), findsOneWidget);

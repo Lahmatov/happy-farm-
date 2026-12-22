@@ -10,12 +10,14 @@ class Sprites {
   static const animalIds = ['chicken', 'sheep', 'cow'];
 
   static final names = <String>[
-    'soil_dry', 'soil_wet', 'soil_locked', 'soil_next', 'pen',
+    'soil_dry', 'soil_wet', 'soil_locked', 'soil_locked_b', 'soil_locked_c', 'soil_next', 'pen',
     for (final c in cropIds)
       for (var s = 0; s < 4; s++) 'crop_${c}_$s',
     for (final a in animalIds) 'animal_$a',
-    'bubble_crop', 'bubble_egg', 'bubble_wool', 'bubble_milk',
-    'decor_tree', 'decor_bush', 'decor_flowers', 'decor_tuft', 'decor_barn',
+    for (final c in cropIds) 'bubble_$c',
+    'bubble_egg', 'bubble_wool', 'bubble_milk',
+    'decor_tree', 'decor_pine', 'decor_bush', 'decor_flowers', 'decor_tuft', 'decor_barn', 'decor_hay',
+    'decor_pond', 'decor_windmill', 'decor_sails', 'decor_sunflowers', 'decor_stones', 'ground_grass',
     'icon_coin', 'icon_star', 'fx_sparkle',
   ];
 

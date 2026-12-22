@@ -1,28 +1,37 @@
 # Sprite pipeline
 
-All game art is original vector art written as code (`art.mjs`) and rendered to transparent
-PNGs with headless Chromium. The PNGs in `app/assets/sprites/` are committed, so building the
-app does not need Node.
+Every sprite is a small 3D model written as code (`models.py`) and rendered with Blender, used as a
+Python module (`bpy`). The PNGs in `app/assets/sprites/` are committed, so building the app needs
+none of this.
 
 ```
-export NODE_PATH=$(npm root -g)          # must contain `playwright`
-node tools/sprites/build.mjs             # render everything
-node tools/sprites/build.mjs crop_corn   # only sprites whose name starts with this
-node tools/sprites/preview.mjs app/assets/sprites /tmp/sheet.png 6   # contact sheet to eyeball
+python3.13 -m venv .venv && .venv/bin/pip install bpy==5.3.1 pillow numpy   # once, ~400 MB
+.venv/bin/python tools/sprites/build.py                    # everything: about 15 minutes on 4 cores
+.venv/bin/python tools/sprites/build.py crop_corn decor_   # only names with these prefixes
+SAMPLES=20 .venv/bin/python tools/sprites/build.py --out /tmp/draft crop_corn      # quick draft
+.venv/bin/python tools/sprites/sheet.py /tmp/draft /tmp/sheet.png                  # contact sheet
+node tools/sprites/check-art.mjs app/assets/sprites        # names, sizes, transparency
 ```
+
+Then look at the game itself: `SCREENSHOT_DIR=/some/dir flutter test test/scene_test.dart` (in `app/`)
+writes the farm, the shop and the login screen.
+
+- `kit.py`: camera, light, materials and shapes. `models.py`: the sprites and the `SPRITES` table.
 
 ## Conventions (the Flutter side relies on them)
 
-- Isometric 2:1 tiles. Every plot and pen sprite is a **128x128 canvas** whose tile diamond is
-  centred at (64, 88), half-size 62x31. Layers (soil, crop, pen, animal) are drawn at the same
-  rect, so they stack without any per-sprite offsets. See `app/lib/src/iso.dart`.
-- Rendered at 3x (384 px), displayed at about 0.6x logical scale on a phone.
-- Style: saturated flat colours, thick dark outline (`INK`), simple highlight. Keep it consistent.
-- Crops have four stages: `crop_<id>_0..2` while growing and `_3` when ripe.
-- Adding a sprite: draw it in `art.mjs`, register it in `build.mjs`, add its name to
-  `Sprites.names` in `app/lib/src/sprites.dart` (a test decodes every name, so a typo fails).
-- Adding a crop or animal also needs the server catalog entry and a client mapping.
-- Replacing the art with externally made PNGs: follow `docs/art-handoff/README.md` and run
-  `node tools/sprites/check-art.mjs <folder>` on the new files before copying them in.
+- The camera is orthographic, 30 degrees above the ground, which gives exactly 2:1 tiles.
+- Plots, pens, crops and animals share a **128x128 canvas** whose tile diamond is centred at
+  (64, 88), half-size 62x31. Layers are drawn at the same rect, so they stack without offsets.
+- Other sprites have their own canvas and ground point. They are listed twice, in `SPRITES` and in
+  `_decorSizes` in `app/lib/src/iso.dart`: change both.
+- Rendered at 4x, light from the upper left, shadows to the right.
+- Crops have four stages: `crop_<id>_0..2` while growing and `_3` when ripe; `bubble_<id>` is the
+  harvest icon, also used in the seed shop.
+- `decor_sails` is separate from `decor_windmill` because the game turns it.
+- `ground_grass` is a seamless texture and has no transparency.
+- Adding a sprite: write a function in `models.py`, add it to `SPRITES`, to `Sprites.names` in
+  `app/lib/src/sprites.dart` (a test decodes every name) and to `check-art.mjs`.
+- Adding a crop or animal also needs the server catalog entry.
 
-Originality: nothing here is traced or copied from the original VK game or from any other game.
+Originality: nothing here is traced or copied from any other game.

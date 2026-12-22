@@ -51,11 +51,11 @@ class _ToastState extends State<_Toast> {
           child: Padding(
             padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 70, left: 12, right: 12),
             child: Material(
-              color: const Color(0xE6212121),
-              borderRadius: BorderRadius.circular(10),
+              color: const Color(0xE65B3A17),
+              borderRadius: BorderRadius.circular(18),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Text(widget.text, style: const TextStyle(color: Colors.white, fontSize: 15)),
+                child: Text(widget.text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
               ),
             ),
           ),

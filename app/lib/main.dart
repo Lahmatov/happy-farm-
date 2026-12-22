@@ -6,6 +6,7 @@ import 'src/farm_screen.dart';
 import 'src/login_screen.dart';
 import 'src/models.dart';
 import 'src/notifications.dart';
+import 'src/widgets.dart';
 
 const _apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:3000');
 const _tokenKey = 'token';
@@ -46,7 +47,7 @@ class _HappyFarmAppState extends State<HappyFarmApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Ферма 2007',
-      theme: ThemeData(colorSchemeSeed: Colors.green, useMaterial3: true),
+      theme: farmTheme(),
       home: FutureBuilder<Farm?>(
         future: _start,
         builder: (context, snap) {

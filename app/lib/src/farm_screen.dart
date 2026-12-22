@@ -31,6 +31,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
   List<AnimalKind> _animalKinds = const [];
   late final FarmGame _game = FarmGame(onPlotTap: _onPlotTap, onAnimalTap: _onAnimalTap);
   Timer? _ticker;
+  final Set<String> _inFlight = {};
   // serverTime - local time at the moment the farm was received.
   late int _clockOffset;
 
@@ -42,13 +43,38 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _apply(_farm);
     _initSprites();
-    widget.api.animalCatalog().then((a) => mounted ? setState(() => _animalKinds = a) : null).catchError(_showError);
-    widget.api.catalog().then((c) => mounted ? setState(() => _crops = c) : null).catchError(_showError);
+    // Preload; if this fails, the picker loads the catalog again when it is opened.
+    _loadCrops().then((_) {}, onError: _showError);
+    _loadAnimalKinds().then((_) {}, onError: _showError);
     // Re-evaluate crop stages once a second, not every frame.
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _game.setFarm(_farm, _serverNow);
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _loadCrops() async {
+    if (_crops.isEmpty) _crops = await widget.api.catalog();
+  }
+
+  Future<void> _loadAnimalKinds() async {
+    if (_animalKinds.isEmpty) _animalKinds = await widget.api.animalCatalog();
+  }
+
+  /// Runs [action] unless the same tile is still being handled: a double tap must not send
+  /// the request twice. Other tiles stay responsive.
+  Future<void> _once(String tile, Future<void> Function() action) async {
+    if (!_inFlight.add(tile)) return;
+    try {
+      await action();
+    } on ApiException catch (e) {
+      _showError(e);
+      // Status 0: the request may have reached the server even though the reply was lost,
+      // so the screen could be stale. Re-read the truth from the server.
+      if (e.status == 0) await _refresh(quiet: true);
+    } finally {
+      _inFlight.remove(tile);
+    }
   }
 
   void _initSprites() {
@@ -100,81 +126,64 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
     if (mounted) showToast(context, text);
   }
 
-  Future<void> _onPlotTap(int index) async {
-    final plot = _farm.plots[index];
-    try {
-      switch (stageOf(plot, _serverNow)) {
-        case PlotStage.locked:
-          await _offerUnlock(index);
-        case PlotStage.empty:
-          final crop = await _pickSeed();
-          if (crop != null) _apply(await widget.api.plant(index, crop.id));
-        case PlotStage.growing:
-          final left = plot.readyAt! - _serverNow;
-          _toast('Созреет через ${_format(left)}');
-        case PlotStage.ripe:
-          final r = await widget.api.harvest(index);
-          _apply(r.farm);
-          _toast('+${r.earned} монет, +${r.xp} опыта${r.levelUp ? ' — новый уровень!' : ''}');
-      }
-    } on ApiException catch (e) {
-      _showError(e);
-      // Status 0: the request may have reached the server even though the reply was lost,
-      // so the screen could be stale. Re-read the truth from the server.
-      if (e.status == 0) await _refresh(quiet: true);
-    }
-  }
+  Future<void> _onPlotTap(int index) => _once('plot $index', () async {
+        final plot = _farm.plots[index];
+        switch (stageOf(plot, _serverNow)) {
+          case PlotStage.locked:
+            await _offerUnlock();
+          case PlotStage.empty:
+            final crop = await _pickSeed();
+            if (crop != null) _apply(await widget.api.plant(index, crop.id));
+          case PlotStage.growing:
+            _toast('Созреет через ${_format(plot.readyAt! - _serverNow)}');
+          case PlotStage.ripe:
+            final r = await widget.api.harvest(index);
+            _apply(r.farm);
+            _game.celebratePlot(index, r.earned);
+            _toast('+${r.earned} монет, +${r.xp} опыта${r.levelUp ? ' — новый уровень!' : ''}');
+        }
+      });
 
   Future<void> _openFriends() async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => FriendsScreen(api: widget.api)));
     _refresh(); // stealing from a neighbour changed our coins and XP
   }
 
-  Future<void> _onAnimalTap(int slot) async {
-    final animal = animalAt(_farm, slot);
-    try {
-      switch (animalStageOf(animal, _serverNow)) {
-        case AnimalStage.empty:
-          final kind = await _pickAnimal();
-          if (kind != null) _apply(await widget.api.buyAnimal(slot, kind.id));
-        case AnimalStage.producing:
-          _toast('Будет готово через ${_format(animal!.readyAt - _serverNow)}');
-        case AnimalStage.ready:
-          final r = await widget.api.collectAnimal(slot);
-          _apply(r.farm);
-          _toast('+${r.earned} монет, +${r.xp} опыта${r.levelUp ? ' — новый уровень!' : ''}');
-      }
-    } on ApiException catch (e) {
-      _showError(e);
-      if (e.status == 0) await _refresh(quiet: true);
-    }
+  Future<void> _onAnimalTap(int slot) => _once('pen $slot', () async {
+        final animal = animalAt(_farm, slot);
+        switch (animalStageOf(animal, _serverNow)) {
+          case AnimalStage.empty:
+            final kind = await _pickAnimal();
+            if (kind != null) _apply(await widget.api.buyAnimal(slot, kind.id));
+          case AnimalStage.producing:
+            _toast('Будет готово через ${_format(animal!.readyAt - _serverNow)}');
+          case AnimalStage.ready:
+            final r = await widget.api.collectAnimal(slot);
+            _apply(r.farm);
+            _game.celebratePen(slot, r.earned);
+            _toast('+${r.earned} монет, +${r.xp} опыта${r.levelUp ? ' — новый уровень!' : ''}');
+        }
+      });
+
+  Future<AnimalKind?> _pickAnimal() async {
+    await _loadAnimalKinds();
+    if (!mounted) return null;
+    return showShop<AnimalKind>(context, 'Кого поселим?', (c) => [
+          for (final k in _animalKinds)
+            ShopTile(
+              sprite: 'animal_${k.id}',
+              title: k.name,
+              details: k.unlockLevel > _farm.level
+                  ? 'Откроется на уровне ${k.unlockLevel}'
+                  : '${k.product} раз в ${_format(k.produceSeconds)} · +${k.value} монет',
+              price: k.price,
+              enabled: k.unlockLevel <= _farm.level && k.price <= _farm.coins,
+              onTap: () => Navigator.pop(c, k),
+            ),
+        ]);
   }
 
-  Future<AnimalKind?> _pickAnimal() {
-    return showModalBottomSheet<AnimalKind>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final k in _animalKinds)
-              ListTile(
-                enabled: k.unlockLevel <= _farm.level && k.price <= _farm.coins,
-                leading: SpriteThumb('animal_${k.id}'),
-                title: Text(k.name),
-                subtitle: Text(k.unlockLevel > _farm.level
-                    ? 'Откроется на уровне ${k.unlockLevel}'
-                    : '${k.product} раз в ${_format(k.produceSeconds)} · +${k.value} монет'),
-                trailing: CoinPrice(k.price),
-                onTap: () => Navigator.pop(c, k),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _offerUnlock(int index) async {
+  Future<void> _offerUnlock() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -182,35 +191,29 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
         content: Text('Новая грядка стоит ${_farm.plotUnlockPrice} монет.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Нет')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Купить')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Купить')),
         ],
       ),
     );
     if (ok == true) _apply(await widget.api.unlockPlot());
   }
 
-  Future<Crop?> _pickSeed() {
-    return showModalBottomSheet<Crop>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final crop in _crops)
-              ListTile(
-                enabled: crop.unlockLevel <= _farm.level && crop.seedPrice <= _farm.coins,
-                leading: SpriteThumb('crop_${crop.id}_3'),
-                title: Text(crop.name),
-                subtitle: Text(crop.unlockLevel > _farm.level
-                    ? 'Откроется на уровне ${crop.unlockLevel}'
-                    : 'Растёт ${_format(crop.growSeconds)} · урожай ${crop.yieldCount} × ${crop.sellPrice}'),
-                trailing: CoinPrice(crop.seedPrice),
-                onTap: () => Navigator.pop(c, crop),
-              ),
-          ],
-        ),
-      ),
-    );
+  Future<Crop?> _pickSeed() async {
+    await _loadCrops();
+    if (!mounted) return null;
+    return showShop<Crop>(context, 'Что посадим?', (c) => [
+          for (final crop in _crops)
+            ShopTile(
+              sprite: 'bubble_${crop.id}',
+              title: crop.name,
+              details: crop.unlockLevel > _farm.level
+                  ? 'Откроется на уровне ${crop.unlockLevel}'
+                  : 'Растёт ${_format(crop.growSeconds)} · урожай ${crop.yieldCount} × ${crop.sellPrice}',
+              price: crop.seedPrice,
+              enabled: crop.unlockLevel <= _farm.level && crop.seedPrice <= _farm.coins,
+              onTap: () => Navigator.pop(c, crop),
+            ),
+        ]);
   }
 
   static String _format(int seconds) {
@@ -221,17 +224,23 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // The meadow fills the whole screen; panels float over it, and the field fits between them.
+    final safe = MediaQuery.paddingOf(context);
+    _game.insets = EdgeInsets.only(top: safe.top + Hud.height + 12, bottom: safe.bottom + 74);
     return Scaffold(
-      backgroundColor: const Color(0xFF6DAA2C),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Hud(farm: _farm),
-            // Scenery at the edges must not paint over the panels.
-            Expanded(child: ClipRect(child: GameWidget(game: _game))),
-            BottomBar(onFriends: _openFriends),
-          ],
-        ),
+      backgroundColor: const Color(0xFF86C945),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          GameWidget(game: _game),
+          Positioned(left: 10, right: 10, top: safe.top + 4, child: Hud(farm: _farm)),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: safe.bottom + 8,
+            child: Center(child: GameButton(label: 'Соседи', icon: Icons.group, onPressed: _openFriends)),
+          ),
+        ],
       ),
     );
   }
