@@ -23,6 +23,7 @@ const _ru = {
   'no animal here': 'Здесь нет животного',
   'name taken': 'Это имя уже занято',
   'name must be 2-20 chars': 'Имя: от 2 до 20 символов',
+  'name has invisible chars': 'В имени есть невидимые символы, уберите их',
 };
 
 String localize(String serverMessage) => _ru[serverMessage] ?? serverMessage;
