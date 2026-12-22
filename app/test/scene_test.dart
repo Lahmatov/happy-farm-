@@ -182,6 +182,7 @@ void main() {
       Future<void> settle() async {
         await tester.pump(const Duration(milliseconds: 400)); // let a sheet open first
         await tester.pump();
+        await tester.runAsync(() => precacheImage(const AssetImage('assets/sprites/ground_grass.png'), tester.element(find.byType(Scaffold).first)));
         for (final e in find.byType(Image).evaluate().toList()) {
           await tester.runAsync(() => precacheImage((e.widget as Image).image, e));
         }

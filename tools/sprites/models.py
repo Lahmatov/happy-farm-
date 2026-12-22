@@ -396,9 +396,20 @@ def eye(p, r=0.17, out=(-0.6, -0.8, 0.1)):
 
 
 def animal_done(turn=0.62, z=0.38, scale=1.0, at=(0, 0)):
+    """Turns the animal and adds its shadow, which stays inside the pen."""
     p = ground(*at)
     group(everything(), (p.x, p.y, z), turn, scale)
     shadow_catcher(HALF * 0.88).location.z = z
+
+
+def on_meadow(animal):
+    """The same animal outside a pen (login screen): the whole shadow falls on flat grass."""
+    import bpy
+    animal()
+    for o in everything():
+        if o.is_shadow_catcher:
+            bpy.data.objects.remove(o)
+    shadow_catcher(30, True).location.z = 0.38
 
 
 def chicken():
@@ -885,8 +896,8 @@ def bubble(kind):
     for r, m, y in ((2.95, rim, 0.35), (2.62, white, 0.0)):
         out = [(math.cos(TAU * i / 80) * r, 0.25 + math.sin(TAU * i / 80) * r) for i in range(80)]
         prism(out, 0.5, m, 0.2, y)
-        k = r / 2.95
-        prism([(-0.85 * k, -2.0 * k), (0.85 * k, -2.0 * k), (0.0, -2.95 * k - (0.05 if m is rim else -0.12))], 0.5, m, 0.12, y)
+        if m is rim:
+            prism([(-0.95, -1.7), (0.95, -1.7), (0.0, -3.1)], 0.5, m, 0.12, y)
     before = set(everything())
     ITEMS[kind]()
     new = [o for o in everything() if o not in before]
@@ -948,8 +959,8 @@ def item_egg():
 
 
 def item_wool():
-    pink = mat('#f27fae', '#ffc4dc', rough=0.7)
-    deep = mat('#e66a9c', '#ffb0d0', rough=0.7)
+    light = mat('#e2c08a', '#fff1d2', rough=0.8)
+    deep = mat('#cfa668', '#f3dbb0', rough=0.8)
     ball((0, 0, 0), 1.6, deep)
     for k, (tx, ty) in enumerate(((0.3, 0.5), (1.2, -0.4), (-0.9, 0.2))):
         ca, sa, cb, sb = math.cos(tx), math.sin(tx), math.cos(ty), math.sin(ty)
@@ -962,8 +973,8 @@ def item_wool():
                 y, z = y * ca - z * sa, y * sa + z * ca
                 x, z = x * cb + z * sb, -x * sb + z * cb
                 pts.append((x, y, z))
-            tube(pts, 0.13, pink if k % 2 else deep, seg=8)
-    tube([(1.2, -0.6, -1.3), (1.9, -0.6, -1.55), (2.4, -0.6, -1.35)], 0.12, pink, seg=8)
+            tube(pts, 0.13, light if k % 2 else deep, seg=8)
+    tube([(1.2, -0.6, -1.3), (1.9, -0.6, -1.55), (2.4, -0.6, -1.35)], 0.12, light, seg=8)
 
 
 def item_milk():
@@ -1010,6 +1021,8 @@ SPRITES = {
     'decor_pine': (pine, (188, 176), (48, 150), (752, 704)),
     'decor_bush': (bush, (116, 76), (46, 54), (464, 304)),
     'decor_flowers': (flowers, (92, 60), (34, 44), (368, 240)),
+    'decor_cow': (lambda: on_meadow(cow), (168, 108), (56, 80), (672, 432)),
+    'decor_chicken': (lambda: on_meadow(chicken), (124, 88), (46, 68), (496, 352)),
     'decor_tuft': (tuft, (52, 28), (18, 20), (208, 112)),
     'decor_barn': (barn, (224, 164), (90, 120), (896, 656)),
     'decor_hay': (hay, (136, 88), (46, 64), (544, 352)),

@@ -74,7 +74,7 @@ abstract class _IsoTile extends PositionComponent with TapCallbacks {
   void drawBubble(ui.Canvas canvas, ui.Image image, {double phase = 0}) {
     final u = unit;
     final bob = math.sin(time * 3 + phase) * 3 * u;
-    _drawSprite(canvas, image, Rect.fromLTWH(70 * u, 0 * u + bob, 50 * u, 50 * u));
+    _drawSprite(canvas, image, Rect.fromLTWH(76 * u, 12 * u + bob, 42 * u, 42 * u));
   }
 }
 
@@ -177,10 +177,10 @@ class AnimalComponent extends _IsoTile {
       final w = 46 * u, h = 7 * u;
       final r = Rect.fromCenter(center: Offset(anchorX * u, (anchorY + tileHalfH - 5) * u), width: w, height: h);
       final rr = RRect.fromRectAndRadius(r, Radius.circular(h));
-      canvas.drawRRect(rr, _fill..color = const Color(0xCC5B3A17));
+      canvas.drawRRect(rr, _fill..color = const Color(0xFFFFF8E3));
       canvas.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(r.left + 1.2 * u, r.top + 1.2 * u, (w - 2.4 * u) * animalProgress(a, serverNow), h - 2.4 * u), Radius.circular(h)),
-        _fill..color = const Color(0xFFFFC21F),
+        _fill..color = const Color(0xFF55B52B),
       );
     }
   }

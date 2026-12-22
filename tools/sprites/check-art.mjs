@@ -14,7 +14,7 @@ const TILES = [
 // Everything else: required width:height (see _decorSizes in app/lib/src/iso.dart).
 const RATIO = {
   decor_tree: 224 / 164, decor_pine: 188 / 176, decor_bush: 116 / 76, decor_flowers: 92 / 60, decor_tuft: 52 / 28,
-  decor_barn: 224 / 164, decor_hay: 136 / 88, decor_pond: 188 / 112, decor_windmill: 184 / 164, decor_sails: 1,
+  decor_cow: 168 / 108, decor_chicken: 124 / 88, decor_barn: 224 / 164, decor_hay: 136 / 88, decor_pond: 188 / 112, decor_windmill: 184 / 164, decor_sails: 1,
   decor_sunflowers: 128 / 96, decor_stones: 72 / 44, ground_grass: 1,
   ...Object.fromEntries([...CROPS, 'egg', 'wool', 'milk'].map((k) => [`bubble_${k}`, 1])),
   icon_coin: 1, icon_star: 1, fx_sparkle: 1,

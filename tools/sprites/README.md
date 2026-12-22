@@ -29,6 +29,7 @@ writes the farm, the shop and the login screen.
 - Crops have four stages: `crop_<id>_0..2` while growing and `_3` when ripe; `bubble_<id>` is the
   harvest icon, also used in the seed shop.
 - `decor_sails` is separate from `decor_windmill` because the game turns it.
+- `decor_cow` and `decor_chicken` are the pen animals with a full shadow, for the login screen.
 - `ground_grass` is a seamless texture and has no transparency.
 - Adding a sprite: write a function in `models.py`, add it to `SPRITES`, to `Sprites.names` in
   `app/lib/src/sprites.dart` (a test decodes every name) and to `check-art.mjs`.

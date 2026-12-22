@@ -89,8 +89,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           children: [
                             Positioned(right: -78, top: 0, child: SpriteThumb('decor_tree', size: 256)),
                             Positioned(left: -8, top: 14, child: SpriteThumb('decor_barn', size: 226)),
-                            Positioned(left: 128, bottom: 4, child: SpriteThumb('animal_cow', size: 158)),
-                            Positioned(right: 0, bottom: -4, child: SpriteThumb('animal_chicken', size: 104)),
+                            Positioned(left: 122, bottom: -58, child: SpriteThumb('decor_cow', size: 208)),
+                            Positioned(right: -28, bottom: -20, child: SpriteThumb('decor_chicken', size: 104)),
                             Positioned(left: 26, bottom: -2, child: SpriteThumb('decor_sunflowers', size: 96)),
                           ],
                         ),
