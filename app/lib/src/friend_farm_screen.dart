@@ -25,6 +25,7 @@ class _FriendFarmScreenState extends State<FriendFarmScreen> {
   String? _error;
   late final FarmGame _game = FarmGame(onPlotTap: _onPlotTap);
   Timer? _ticker;
+  final Set<int> _stealing = {};
   int _clockOffset = 0;
 
   int get _serverNow => DateTime.now().millisecondsSinceEpoch ~/ 1000 + _clockOffset;
@@ -75,17 +76,20 @@ class _FriendFarmScreenState extends State<FriendFarmScreen> {
 
   Future<void> _onPlotTap(int index) async {
     final farm = _farm;
-    if (farm == null) return;
+    if (farm == null || _stealing.contains(index)) return; // a double tap steals once
     if (stageOf(farm.plots[index], _serverNow) != PlotStage.ripe) {
       _toast('Красть можно только созревший урожай');
       return;
     }
+    _stealing.add(index);
     try {
       final r = await widget.api.steal(widget.friend.id, index);
       _toast('Украдено ${r.amount} шт.: +${r.earned} монет, +${r.xp} опыта');
       await _load(); // the owner's plot now shows less crop
     } on ApiException catch (e) {
       _toast(localize(e.message));
+    } finally {
+      _stealing.remove(index);
     }
   }
 

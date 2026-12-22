@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,8 +13,11 @@ import 'package:happy_farm/src/api.dart';
 import 'package:happy_farm/src/farm_game.dart';
 import 'package:happy_farm/src/farm_screen.dart';
 import 'package:happy_farm/src/iso.dart';
+import 'package:happy_farm/src/login_screen.dart';
 import 'package:happy_farm/src/models.dart';
 import 'package:happy_farm/src/sprites.dart';
+import 'package:happy_farm/src/widgets.dart';
+import 'helpers.dart';
 
 Map<String, dynamic> plotJson(int i, {String? crop, int? planted, int? ready}) => {
       'index': i, 'unlocked': i < 6, 'cropId': crop, 'plantedAt': planted, 'readyAt': ready, 'ready': false, 'stolenShare': 0,
@@ -46,7 +50,10 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    game.setFarm(Farm.fromJson(richFarm()), 1000);
+    // Without plot 4: its harvest bubble hangs over plot 0 and takes the taps that hit it.
+    final farm = richFarm();
+    (farm['plots'] as List)[4] = plotJson(4);
+    game.setFarm(Farm.fromJson(farm), 1000);
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -78,7 +85,7 @@ void main() {
     }
     // Plots and pens occupy distinct isometric cells.
     final cells = <String>{};
-    for (var i = 0; i < plotCols * plotRows; i++) {
+    for (var i = 0; i < plotCount; i++) {
       final c = plotCell(i);
       expect(cells.add('${c.col},${c.row}'), isTrue);
     }
@@ -88,11 +95,20 @@ void main() {
     }
   });
 
-  test('scenery stays off the field and is deterministic', () {
-    final field = IsoLayout.fieldBounds;
+  test('scenery never stands on a tile or hides one', () {
     expect(decor.length, greaterThan(20));
-    for (final d in decor.skip(1)) {
-      expect(d.rect.overlaps(field), isFalse, reason: '${d.sprite} at ${d.x},${d.y} sits on the field');
+    for (final d in decor) {
+      expect(hidesTile(d), isFalse, reason: '${d.sprite} at ${d.x},${d.y}');
+    }
+  });
+
+  test('panels at the top and bottom never cover the field', () {
+    for (final size in const [Size(375, 667), Size(393, 852), Size(430, 932)]) {
+      final l = IsoLayout.fit(size.width, size.height, top: 100, bottom: 90);
+      expect(l.toScreen(IsoLayout.fieldBounds.topLeft).dy, greaterThanOrEqualTo(99.5));
+      expect(l.toScreen(IsoLayout.fieldBounds.bottomRight).dy, lessThanOrEqualTo(size.height - 89.5));
+      // Apple's minimum touch target is 44 pt; the diamond is the target.
+      expect(2 * tileHalfH * l.scale * 1.08, greaterThanOrEqualTo(44), reason: '$size');
     }
   });
 
@@ -107,7 +123,7 @@ void main() {
       expect(sprites![n].width, greaterThan(0), reason: n);
     }
     // All plot/pen layers share one square canvas so they stack exactly.
-    for (final n in ['soil_dry', 'soil_wet', 'soil_locked', 'soil_next', 'pen', 'crop_corn_3', 'animal_cow']) {
+    for (final n in ['soil_dry', 'soil_wet', 'soil_locked', 'soil_locked_b', 'soil_locked_c', 'soil_next', 'pen', 'crop_corn_3', 'animal_cow']) {
       expect(sprites![n].width, sprites[n].height, reason: n);
       expect(sprites[n].width, sprites['soil_dry'].width, reason: n);
     }
@@ -123,6 +139,7 @@ void main() {
     final key = GlobalKey();
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
+      theme: farmTheme(),
       home: RepaintBoundary(key: key, child: FarmScreen(api: api, initial: Farm.fromJson(richFarm()), sprites: sprites)),
     ));
     for (var i = 0; i < 6; i++) {
@@ -141,15 +158,106 @@ void main() {
     }
     expect(colours.length, greaterThan(500), reason: 'the scene looks blank');
 
-    final dir = Platform.environment['SCREENSHOT_DIR'];
-    if (dir != null) {
-      await tester.runAsync(() async {
-        final boundary = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
-        final image = await boundary.toImage(pixelRatio: 3);
-        final png = await image.toByteData(format: ui.ImageByteFormat.png);
-        await File('$dir/scene.png').writeAsBytes(png!.buffer.asUint8List());
-      });
-    }
     await tester.pumpWidget(const SizedBox());
+  });
+
+  // SCREENSHOT_DIR=/some/dir flutter test test/scene_test.dart: real screens to look at.
+  final dir = Platform.environment['SCREENSHOT_DIR'];
+  testWidgets('a bubble over a neighbour\'s pen lets the tap through to the plot behind', (tester) async {
+    final farm = richFarm();
+    (farm['animals'] as List)[1] = {'slot': 1, 'kind': 'sheep', 'lastCollectedAt': 100, 'readyAt': 700, 'ready': true};
+    for (final own in [true, false]) {
+      final plots = <int>[], pens = <int>[];
+      final game = FarmGame(onPlotTap: plots.add, onAnimalTap: own ? pens.add : null);
+      await tester.pumpWidget(MaterialApp(home: GameWidget(key: ValueKey(own), game: game)));
+      await tester.pump(const Duration(milliseconds: 50));
+      game.setFarm(Farm.fromJson(farm), 1000);
+      await tester.pump(const Duration(milliseconds: 50));
+      // The edge of the bubble that hangs over plot 11.
+      final scale = game.layout!.scale;
+      final bubble = game.penCenter(1) + const Offset(33, -55) * scale;
+      final toPlot = game.plotCenter(11) - bubble;
+      await tester.tapAt(bubble + toPlot / toPlot.distance * 18 * scale);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect((plots, pens).toString(), own ? '([], [1])' : '([11], [])');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the coin animation runs to its end without errors', (tester) async {
+    final sprites = (await tester.runAsync(Sprites.load))!; // without sprites the coins draw nothing
+    final game = FarmGame(onPlotTap: (_) {})..sprites = sprites;
+    await tester.pumpWidget(MaterialApp(home: GameWidget(game: game)));
+    await tester.pump();
+    game
+      ..setFarm(Farm.fromJson(richFarm()), 1000)
+      ..celebratePlot(0, 20);
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 17));
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('screenshots', skip: dir == null, (tester) async {
+    final sprites = (await tester.runAsync(Sprites.load))!;
+    await tester.runAsync(() async {
+      final nunito = FontLoader('Nunito');
+      for (final w in [700, 900]) {
+        nunito.addFont(rootBundle.load('assets/fonts/Nunito-$w.ttf'));
+      }
+      await nunito.load();
+      await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+    });
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+
+    Future<void> shoot(String name, Size size, Widget home, {Future<void> Function()? act}) async {
+      tester.view
+        ..physicalSize = size * 3
+        ..devicePixelRatio = 3
+        ..padding = FakeViewPadding(top: (size.height > 700 ? 54 : 20) * 3, bottom: (size.height > 700 ? 34 : 0) * 3);
+      await tester.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(debugShowCheckedModeBanner: false, theme: farmTheme(), home: home)));
+      Future<void> settle() async {
+        await tester.pump(const Duration(milliseconds: 400)); // let a sheet open first
+        await tester.pump();
+        await tester.runAsync(() => precacheImage(const AssetImage('assets/sprites/ground_grass.png'), tester.element(find.byType(Scaffold).first)));
+        for (final e in find.byType(Image).evaluate().toList()) {
+          await tester.runAsync(() => precacheImage((e.widget as Image).image, e));
+        }
+        for (var i = 0; i < 9; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await settle();
+      if (act != null) {
+        await act();
+        await settle();
+      }
+      await tester.runAsync(() async {
+        final image = await (key.currentContext!.findRenderObject() as RenderRepaintBoundary).toImage(pixelRatio: 3);
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        await File('$dir/$name.png').writeAsBytes(png!.buffer.asUint8List());
+      });
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    const crops = [
+      {'id': 'radish', 'name': 'Редис', 'seedPrice': 10, 'growSeconds': 60, 'yieldCount': 10, 'sellPrice': 2, 'xp': 5, 'unlockLevel': 1},
+      {'id': 'wheat', 'name': 'Пшеница', 'seedPrice': 20, 'growSeconds': 300, 'yieldCount': 10, 'sellPrice': 4, 'xp': 8, 'unlockLevel': 1},
+      {'id': 'carrot', 'name': 'Морковь', 'seedPrice': 40, 'growSeconds': 1800, 'yieldCount': 10, 'sellPrice': 14, 'xp': 15, 'unlockLevel': 2},
+      {'id': 'corn', 'name': 'Кукуруза', 'seedPrice': 120, 'growSeconds': 14400, 'yieldCount': 11, 'sellPrice': 40, 'xp': 60, 'unlockLevel': 5},
+    ];
+    final api = ApiClient(
+      baseUrl: 'http://x',
+      client: MockClient((req) async => http.Response.bytes(utf8.encode(jsonEncode(req.url.path == '/catalog' ? crops : req.url.path == '/animal-catalog' ? [] : richFarm())), 200)),
+    );
+    Widget farm() => FarmScreen(api: api, initial: Farm.fromJson(richFarm()), sprites: sprites);
+    const pro = Size(393, 852);
+    await shoot('scene', pro, farm());
+    await shoot('scene_se', const Size(375, 667), farm());
+    await shoot('shop', pro, farm(), act: () => tester.tapAt(plotTap(tester, 5)));
+    await shoot('login', pro, LoginScreen(api: api, saveToken: (_) async {}, onLoggedIn: (_) {}));
   });
 }
