@@ -46,8 +46,10 @@ export class Game {
 
   /** An exact match wins, so players who shared a key before migration 3 stay reachable. */
   private findByName(name: string) {
+    const key = nameKey(name);
+    if (!key) return undefined; // an old all-invisible name also has an empty key; "" must not find it
     return this.db.prepare('SELECT id, token, client_id FROM users WHERE name = ? OR name_key = ? ORDER BY name = ? DESC LIMIT 1')
-      .get(name, nameKey(name), name) as { id: number; token: string; client_id: string | null } | undefined;
+      .get(name, key, name) as { id: number; token: string; client_id: string | null } | undefined;
   }
 
   /**

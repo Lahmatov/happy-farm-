@@ -3,9 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 /**
  * Two names with the same key look the same to players. Computed here and not with SQLite's
  * NOCASE or lower(), which only fold ASCII and would let "Анна" and "анна" coexist.
+ * Invisible characters go before NFKC, or one placed between a letter and its accent would stop
+ * them from combining, and again after it in case normalizing produced one.
  */
 export function nameKey(name: string): string {
-  return name.normalize('NFKC').toLowerCase().replace(/\p{DI}/gu, '').replace(/\s+/g, ' ').trim();
+  return name.replace(/\p{DI}/gu, '').normalize('NFKC').toLowerCase().replace(/\p{DI}/gu, '').replace(/\s+/g, ' ').trim();
 }
 
 export function openDb(path: string): DatabaseSync {

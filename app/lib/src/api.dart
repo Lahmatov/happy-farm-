@@ -125,6 +125,9 @@ class ApiClient {
   /// Returns the requests that are still waiting.
   Future<List<Friend>> declineFriend(int id) => _call('POST', '/friend-requests/$id/decline', _friends);
 
+  /// Ends the friendship for both sides. Returns the updated list of friends.
+  Future<List<Friend>> removeFriend(int id) => _call('POST', '/friends/$id/remove', _friends);
+
   Future<Farm> friendFarm(int friendId) => _call('GET', '/friends/$friendId/farm', _farm);
 
   Future<StealResult> steal(int friendId, int plot) => _call('POST', '/friends/$friendId/steal', (j) {

@@ -59,6 +59,10 @@ class FakeFriends {
     if (path == '/friends') return json(_list(friends));
     if (path == '/friend-requests') return json(_list(requests));
     final name = _ids[int.parse(req.url.pathSegments[1]) - 2];
+    if (path.endsWith('/remove')) {
+      friends.remove(name);
+      return json(_list(friends));
+    }
     final known = requests.remove(name);
     if (path.endsWith('/decline')) return json(_list(requests));
     if (!known) return json({'error': 'no such request'}, 404);
@@ -151,11 +155,38 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    final server = FakeFriends(requests: ['Ж' * 20]);
+    final server = FakeFriends(friends: ['Щ' * 20], requests: ['Ж' * 20]);
     await tester.pumpWidget(MaterialApp(home: FriendsScreen(api: server.api)));
     await pumpFrames(tester);
     expect(tester.takeException(), isNull); // no overflow
     expect(tester.getSize(find.widgetWithText(FilledButton, 'Принять')).height, greaterThanOrEqualTo(44));
+
+    await tester.scrollUntilVisible(find.byTooltip('Удалить соседа'), 100, scrollable: find.byType(Scrollable).last);
+    await pumpFrames(tester); // the scroll lands on the next frame
+    await tester.tap(find.byTooltip('Удалить соседа'));
+    await pumpFrames(tester);
+    expect(find.text('Удалить соседа?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('removing a neighbour asks first, and only then removes', (tester) async {
+    final server = FakeFriends(friends: ['Boris', 'Clara']);
+    await tester.pumpWidget(MaterialApp(home: FriendsScreen(api: server.api)));
+    await pumpFrames(tester);
+
+    await tester.tap(find.byTooltip('Удалить соседа').first);
+    await pumpFrames(tester);
+    await tester.tap(find.text('Отмена'));
+    await pumpFrames(tester);
+    expect(server.friends, ['Boris', 'Clara']);
+
+    await tester.tap(find.byTooltip('Удалить соседа').first);
+    await pumpFrames(tester);
+    await tester.tap(find.text('Удалить'));
+    await pumpFrames(tester);
+    expect(server.friends, ['Clara']);
+    expect(find.text('Boris'), findsNothing);
+    expect(find.text('Clara'), findsOneWidget);
   });
 
   testWidgets('friends screen shows a translated error for an unknown player', (tester) async {

@@ -102,6 +102,7 @@ test('names that differ only by case, width, Unicode form or spacing are the sam
   const { game } = setup();
   for (const [taken, twin] of [
     ['alice', 'Alice'], ['Анна', 'аННА'], ['Чай', 'Чаи\u0306'], ['Bob', 'Ｂｏｂ'], ['Дед Мороз', 'дед  мороз'], ['Лиса❤', 'лиса❤\uFE0F'],
+    ['Май', 'Маи\uFE0F\u0306'], ['Фёдор', 'Фе\uFE0F\u0308дор'],
   ]) {
     game.register(taken);
     assert.throws(() => game.register(twin), /name taken/, twin);
@@ -123,6 +124,17 @@ test('a friend is found whatever the case of the typed name', () => {
   game.register('Анна');
   const b = id(game, game.register('Борис').token);
   assert.equal(game.requestFriend(b, ' анна ').status, 'sent');
+});
+
+test('an empty or invisible name finds nobody, not even an old player with an invisible name', () => {
+  const db = openDb(':memory:');
+  const game = new Game(db);
+  const b = id(game, game.register('Борис').token);
+  // As migration 3 leaves a player who registered such a name before it was forbidden.
+  db.exec("INSERT INTO users (name, token, coins, unlocked_plots, name_key) VALUES (char(8203, 8203), 't', 5, 6, '')");
+  for (const name of ['', '  ', '\u200B', '\u200B\u200B']) {
+    assert.throws(() => game.requestFriend(b, name), (e: GameError) => e.status === 404, JSON.stringify(name));
+  }
 });
 
 test('a failure in the middle of an operation leaves nothing half-done', () => {

@@ -101,7 +101,17 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                 leading: const Text('🧑‍🌾', style: TextStyle(fontSize: 28)),
                                 title: Text(f.name),
                                 subtitle: Text('Уровень ${f.level}'),
-                                trailing: const Icon(Icons.chevron_right),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.person_remove_outlined),
+                                      tooltip: 'Удалить соседа',
+                                      onPressed: _busy ? null : () => _remove(f),
+                                    ),
+                                    const Icon(Icons.chevron_right),
+                                  ],
+                                ),
                                 onTap: () => Navigator.push(
                                   context,
                                   MaterialPageRoute(builder: (_) => FriendFarmScreen(api: widget.api, friend: f)),
@@ -160,6 +170,32 @@ class _FriendsScreenState extends State<FriendsScreen> {
       } else {
         showToast(context, localize(e.message));
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _remove(Friend friend) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true, // large system text on a small phone
+        title: const Text('Удалить соседа?'),
+        content: Text('${friend.name} больше не сможет заходить на вашу ферму и брать урожай, а вы не сможете '
+            'заходить в гости. Чтобы снова стать соседями, понадобится новая заявка.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Удалить')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final friends = await widget.api.removeFriend(friend.id);
+      if (mounted) setState(() => _friends = friends);
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, localize(e.message));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
