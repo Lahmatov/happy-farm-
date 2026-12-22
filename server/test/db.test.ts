@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb } from '../src/db.ts';
+import { Game } from '../src/game.ts';
 
 test('migrations upgrade a database created before client_id existed, and run once', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'farm-')), 't.db');
@@ -21,7 +22,35 @@ test('migrations upgrade a database created before client_id existed, and run on
     assert.ok(cols.includes('client_id'));
     assert.ok(db.prepare('SELECT 1 FROM animals').all() !== undefined);
     assert.equal((db.prepare('SELECT coins FROM users').get() as { coins: number }).coins, 5);
-    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 2);
+    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 3);
     db.close();
   }
+});
+
+test('migration 3 keeps every player when names already differ only by case', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'farm-')), 't.db');
+  // Schema version 2, as on main before name_key existed.
+  const old = new DatabaseSync(path);
+  old.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+    token TEXT NOT NULL UNIQUE, coins INTEGER NOT NULL, xp INTEGER NOT NULL DEFAULT 0, unlocked_plots INTEGER NOT NULL, client_id TEXT);
+    CREATE TABLE animals (user_id INTEGER NOT NULL REFERENCES users(id), slot INTEGER NOT NULL, kind TEXT NOT NULL,
+      last_collected_at INTEGER NOT NULL, PRIMARY KEY (user_id, slot));
+    INSERT INTO users (name, token, coins, unlocked_plots) VALUES
+      ('анна', 't1', 1, 6), ('Анна', 't2', 2, 6), ('АННА', 't3', 3, 6), ('bob' || char(10), 't4', 4, 6), ('Вера', 't5', 5, 6);
+    PRAGMA user_version = 2;`);
+  old.close();
+
+  const db = openDb(path);
+  const game = new Game(db);
+  const names = ['анна', 'Анна', 'АННА', 'bob\n', 'Вера'];
+  names.forEach((name, i) => {
+    const farm = game.farm(game.authenticate(`t${i + 1}`));
+    assert.deepEqual([farm.name, farm.coins], [name, i + 1]);
+  });
+  // Old twins are still found by their exact name, but nobody can add one more.
+  const vera = game.authenticate('t5');
+  assert.deepEqual(game.addFriend(vera, 'АННА').map((f) => f.name), ['АННА']);
+  assert.throws(() => game.register('аННа'), /name taken/);
+  assert.throws(() => game.register('вера'), /name taken/);
+  db.close();
 });
