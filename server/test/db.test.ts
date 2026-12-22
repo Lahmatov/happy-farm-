@@ -22,7 +22,7 @@ test('migrations upgrade a database created before client_id existed, and run on
     assert.ok(cols.includes('client_id'));
     assert.ok(db.prepare('SELECT 1 FROM animals').all() !== undefined);
     assert.equal((db.prepare('SELECT coins FROM users').get() as { coins: number }).coins, 5);
-    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 3);
+    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 4);
     db.close();
   }
 });
@@ -49,7 +49,8 @@ test('migration 3 keeps every player when names already differ only by case', ()
   });
   // Old twins are still found by their exact name, but nobody can add one more.
   const vera = game.authenticate('t5');
-  assert.deepEqual(game.addFriend(vera, 'АННА').map((f) => f.name), ['АННА']);
+  game.requestFriend(vera, 'АННА');
+  assert.deepEqual(game.friendRequests(game.authenticate('t3')).map((f) => f.name), ['Вера']);
   assert.throws(() => game.register('аННа'), /name taken/);
   assert.throws(() => game.register('вера'), /name taken/);
   db.close();
