@@ -1,5 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 
+/**
+ * Two names with the same key look the same to players. Computed here and not with SQLite's
+ * NOCASE or lower(), which only fold ASCII and would let "Анна" and "анна" coexist.
+ */
+export function nameKey(name: string): string {
+  return name.normalize('NFKC').toLowerCase().replace(/\p{DI}/gu, '').replace(/\s+/g, ' ').trim();
+}
+
 export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -34,6 +42,7 @@ export function openDb(path: string): DatabaseSync {
       PRIMARY KEY (user_id, friend_id)
     );
   `);
+  db.function('name_key', { deterministic: true }, (name) => nameKey(String(name))); // used by migration 3
   migrate(db);
   return db;
 }
@@ -51,6 +60,12 @@ const MIGRATIONS: string[] = [
     last_collected_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, slot)
   )`,
+  // 3: names are unique by name_key. Of the players who already share a key, the oldest
+  // keeps it and the others stay NULL (still reachable by exact name): nobody is renamed.
+  `ALTER TABLE users ADD COLUMN name_key TEXT;
+  UPDATE users SET name_key = name_key(name);
+  UPDATE users SET name_key = NULL WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY name_key);
+  CREATE UNIQUE INDEX users_name_key ON users (name_key)`,
 ];
 
 function migrate(db: DatabaseSync): void {

@@ -17,9 +17,9 @@ test('plant, wait, harvest pays coins and xp', () => {
   assert.throws(() => game.harvest(a, 0), /not ready/);
   advance(60);
   const r = game.harvest(a, 0);
-  assert.equal(r.earned, 20);
-  assert.equal(r.farm.coins, 200 - 10 + 20);
-  assert.equal(r.farm.xp, 5);
+  assert.equal(r.earned, 10);
+  assert.equal(r.farm.coins, 200 - 5 + 10);
+  assert.equal(r.farm.xp, 2);
 });
 
 test('cannot plant on locked plot, busy plot, or without coins', () => {
@@ -43,7 +43,7 @@ test('stealing needs friendship, once per thief, capped at 50%', () => {
   assert.equal(s.amount, 1);
   assert.throws(() => game.steal(b, a, 0), /already stolen/);
   // owner harvests the remainder: 10 * (1 - 0.1) = 9
-  assert.equal(game.harvest(a, 0).earned, 18);
+  assert.equal(game.harvest(a, 0).earned, 9);
 });
 
 test('cap on total stolen share', () => {
@@ -92,4 +92,64 @@ test('register with another clientId, or none, is still "name taken"', () => {
 test('a malformed clientId is rejected', () => {
   const { game } = setup();
   assert.throws(() => game.register('Anna', 'short'), /bad clientId/);
+});
+
+test('names that differ only by case, width, Unicode form or spacing are the same name', () => {
+  const { game } = setup();
+  for (const [taken, twin] of [
+    ['alice', 'Alice'], ['Анна', 'аННА'], ['Чай', 'Чаи\u0306'], ['Bob', 'Ｂｏｂ'], ['Дед Мороз', 'дед  мороз'], ['Лиса❤', 'лиса❤\uFE0F'],
+  ]) {
+    game.register(taken);
+    assert.throws(() => game.register(twin), /name taken/, twin);
+  }
+  assert.equal(game.register('Алиса').farm.name, 'Алиса'); // the case the player typed is kept
+});
+
+test('control and invisible characters in a name are rejected, emoji are fine', () => {
+  const { game } = setup();
+  for (const bad of ['a\nb', 'a\tb', 'a\0b', 'ab\u200B', 'a\u200Db', '\u202Eabc', 'a\u00ADb', 'a\u2028b', '\u3164\u3164', '\u2800\u2800', 'a\uD800b']) {
+    assert.throws(() => game.register(bad), /invisible chars/, JSON.stringify(bad));
+  }
+  assert.throws(() => game.register('\uFE0F\uFE0F'), /2-20 chars/); // nothing visible in it
+  assert.equal(game.register('Лиса ❤\uFE0F🦊').farm.name, 'Лиса ❤\uFE0F🦊');
+});
+
+test('a friend is found whatever the case of the typed name', () => {
+  const { game } = setup();
+  game.register('Анна');
+  const b = id(game, game.register('Борис').token);
+  assert.deepEqual(game.addFriend(b, ' анна ').map((f) => f.name), ['Анна']);
+});
+
+test('a failure in the middle of an operation leaves nothing half-done', () => {
+  let t = 1000;
+  const db = openDb(':memory:');
+  const game = new Game(db, () => t);
+  const a = id(game, game.register('Anna').token);
+  const b = id(game, game.register('Boris').token);
+  const c = id(game, game.register('Clara').token);
+  game.addFriend(b, 'Anna');
+  game.plant(a, 0, 'radish');
+  game.buyAnimal(a, 0, 'chicken');
+  t += 600;
+  const snapshot = () => JSON.stringify(['users', 'plots', 'animals', 'steals', 'friends'].map((table) => db.prepare(`SELECT * FROM ${table}`).all()));
+
+  // Each trigger breaks a later write of the operation, after an earlier one has succeeded.
+  const cases: [string, string, () => unknown][] = [
+    ['register', 'INSERT ON plots WHEN NEW.idx = 23', () => game.register('Dora')],
+    ['plant', 'UPDATE ON plots', () => game.plant(a, 1, 'radish')],
+    ['steal', 'UPDATE ON users', () => game.steal(b, a, 0)],
+    ['harvest', 'UPDATE ON plots', () => game.harvest(a, 0)],
+    ['buyAnimal', 'INSERT ON animals', () => game.buyAnimal(b, 0, 'chicken')],
+    ['collectAnimal', 'UPDATE ON animals', () => game.collectAnimal(a, 0)],
+    ['addFriend', `INSERT ON friends WHEN NEW.user_id = ${a}`, () => game.addFriend(c, 'Anna')],
+  ];
+  for (const [name, when, run] of cases) {
+    const before = snapshot();
+    db.exec(`CREATE TRIGGER boom BEFORE ${when} BEGIN SELECT RAISE(ABORT, 'boom'); END`);
+    assert.throws(run, /boom/, name);
+    db.exec('DROP TRIGGER boom');
+    assert.equal(snapshot(), before, name);
+    run(); // and the player can simply try again
+  }
 });

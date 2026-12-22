@@ -8,7 +8,11 @@ async function readJson(req: IncomingMessage): Promise<any> {
     raw += chunk;
     if (raw.length > 1e5) throw new GameError(413, 'body too large');
   }
-  try { return raw ? JSON.parse(raw) : {}; } catch { throw new GameError(400, 'bad json'); }
+  let body: unknown;
+  try { body = raw ? JSON.parse(raw) : {}; } catch { throw new GameError(400, 'bad json'); }
+  // `null`, an array or a bare value is valid JSON, but no route takes one.
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new GameError(400, 'body must be an object');
+  return body;
 }
 
 const int = (v: unknown, name: string): number => {
