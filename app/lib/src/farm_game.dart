@@ -74,7 +74,7 @@ abstract class _IsoTile extends PositionComponent with TapCallbacks {
   /// Where the harvest bubble hovers, in sprite units. Tapping it is tapping this tile, although
   /// it covers a part of the tile behind.
   static const _bubble = Rect.fromLTWH(76, 12, 42, 42);
-  bool get hasBubble;
+  bool get hasBubble; // one that takes taps: a neighbour's pen only shows it
 
   /// A bubble hovering at the upper right of the canvas, bobbing gently.
   void drawBubble(ui.Canvas canvas, ui.Image image, {double phase = 0}) {
@@ -146,7 +146,7 @@ class AnimalComponent extends _IsoTile {
   AnimalComponent(this.slot, this.onTap, FarmGame owner) : super(owner);
 
   @override
-  bool get hasBubble => animalStageOf(animal, serverNow) == AnimalStage.ready;
+  bool get hasBubble => onTap != null && animalStageOf(animal, serverNow) == AnimalStage.ready;
 
   @override
   void onTapDown(TapDownEvent event) => onTap?.call(slot);

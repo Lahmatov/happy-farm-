@@ -242,11 +242,6 @@ void robustnessTests() {
     reply.complete(json({'farm': farm(), 'earned': 20, 'xp': 5, 'levelUp': false}));
     await frames(tester);
     expect(find.text('+20 монет, +5 опыта'), findsOneWidget);
-    // Past the end of the coin animation, frame by frame.
-    for (var i = 0; i < 90; i++) {
-      await tester.pump(const Duration(milliseconds: 17));
-    }
-    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -163,6 +163,42 @@ void main() {
 
   // SCREENSHOT_DIR=/some/dir flutter test test/scene_test.dart: real screens to look at.
   final dir = Platform.environment['SCREENSHOT_DIR'];
+  testWidgets('a bubble over a neighbour\'s pen lets the tap through to the plot behind', (tester) async {
+    final farm = richFarm();
+    (farm['animals'] as List)[1] = {'slot': 1, 'kind': 'sheep', 'lastCollectedAt': 100, 'readyAt': 700, 'ready': true};
+    for (final own in [true, false]) {
+      final plots = <int>[], pens = <int>[];
+      final game = FarmGame(onPlotTap: plots.add, onAnimalTap: own ? pens.add : null);
+      await tester.pumpWidget(MaterialApp(home: GameWidget(key: ValueKey(own), game: game)));
+      await tester.pump(const Duration(milliseconds: 50));
+      game.setFarm(Farm.fromJson(farm), 1000);
+      await tester.pump(const Duration(milliseconds: 50));
+      // The edge of the bubble that hangs over plot 11.
+      final scale = game.layout!.scale;
+      final bubble = game.penCenter(1) + const Offset(33, -55) * scale;
+      final toPlot = game.plotCenter(11) - bubble;
+      await tester.tapAt(bubble + toPlot / toPlot.distance * 18 * scale);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect((plots, pens).toString(), own ? '([], [1])' : '([11], [])');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the coin animation runs to its end without errors', (tester) async {
+    final sprites = (await tester.runAsync(Sprites.load))!; // without sprites the coins draw nothing
+    final game = FarmGame(onPlotTap: (_) {})..sprites = sprites;
+    await tester.pumpWidget(MaterialApp(home: GameWidget(game: game)));
+    await tester.pump();
+    game
+      ..setFarm(Farm.fromJson(richFarm()), 1000)
+      ..celebratePlot(0, 20);
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 17));
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('screenshots', skip: dir == null, (tester) async {
     final sprites = (await tester.runAsync(Sprites.load))!;
     await tester.runAsync(() async {
