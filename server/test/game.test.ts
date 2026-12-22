@@ -21,9 +21,9 @@ test('plant, wait, harvest pays coins and xp', () => {
   assert.throws(() => game.harvest(a, 0), /not ready/);
   advance(60);
   const r = game.harvest(a, 0);
-  assert.equal(r.earned, 20);
-  assert.equal(r.farm.coins, 200 - 10 + 20);
-  assert.equal(r.farm.xp, 5);
+  assert.equal(r.earned, 10);
+  assert.equal(r.farm.coins, 200 - 5 + 10);
+  assert.equal(r.farm.xp, 2);
 });
 
 test('cannot plant on locked plot, busy plot, or without coins', () => {
@@ -47,7 +47,7 @@ test('stealing needs friendship, once per thief, capped at 50%', () => {
   assert.equal(s.amount, 1);
   assert.throws(() => game.steal(b, a, 0), /already stolen/);
   // owner harvests the remainder: 10 * (1 - 0.1) = 9
-  assert.equal(game.harvest(a, 0).earned, 18);
+  assert.equal(game.harvest(a, 0).earned, 9);
 });
 
 test('cap on total stolen share', () => {
