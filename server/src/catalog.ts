@@ -9,14 +9,18 @@ export interface Crop {
   unlockLevel: number;
 }
 
-// Values are tuned for a short first session, like the original game.
+// Coins per hour rise with the unlock level, so a new crop is always worth unlocking. XP per hour
+// falls with growing time, so short crops stay the fastest way to level up for an active player.
+// Even with half the crop stolen a harvest still pays back its seed. Tests enforce all three.
 export const CROPS: Crop[] = [
-  { id: 'radish', name: 'Редис', seedPrice: 10, growSeconds: 60, yieldCount: 10, sellPrice: 2, xp: 5, unlockLevel: 1 },
-  { id: 'wheat', name: 'Пшеница', seedPrice: 20, growSeconds: 300, yieldCount: 20, sellPrice: 2, xp: 10, unlockLevel: 1 },
-  { id: 'carrot', name: 'Морковь', seedPrice: 40, growSeconds: 900, yieldCount: 30, sellPrice: 3, xp: 18, unlockLevel: 2 },
-  { id: 'strawberry', name: 'Клубника', seedPrice: 90, growSeconds: 3600, yieldCount: 45, sellPrice: 4, xp: 40, unlockLevel: 3 },
-  { id: 'corn', name: 'Кукуруза', seedPrice: 200, growSeconds: 7200, yieldCount: 60, sellPrice: 6, xp: 80, unlockLevel: 5 },
+  { id: 'radish', name: 'Редис', seedPrice: 5, growSeconds: 60, yieldCount: 10, sellPrice: 1, xp: 2, unlockLevel: 1 },
+  { id: 'wheat', name: 'Пшеница', seedPrice: 20, growSeconds: 300, yieldCount: 24, sellPrice: 2, xp: 8, unlockLevel: 1 },
+  { id: 'carrot', name: 'Морковь', seedPrice: 40, growSeconds: 900, yieldCount: 27, sellPrice: 5, xp: 20, unlockLevel: 2 },
+  { id: 'strawberry', name: 'Клубника', seedPrice: 90, growSeconds: 3600, yieldCount: 51, sellPrice: 10, xp: 65, unlockLevel: 3 },
+  { id: 'corn', name: 'Кукуруза', seedPrice: 200, growSeconds: 7200, yieldCount: 58, sellPrice: 20, xp: 100, unlockLevel: 5 },
 ];
+
+export const CHEAPEST_SEED_PRICE = Math.min(...CROPS.map((c) => c.seedPrice));
 
 export const CROP_BY_ID = new Map(CROPS.map((c) => [c.id, c]));
 

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import {
-  ANIMAL_BY_ID, ANIMAL_SLOTS, ANIMALS, CROP_BY_ID, CROPS, PLOT_UNLOCK_PRICE, START_COINS, START_PLOTS, STEAL_MAX_SHARE,
+  ANIMAL_BY_ID, ANIMAL_SLOTS, ANIMALS, CHEAPEST_SEED_PRICE, CROP_BY_ID, CROPS, PLOT_UNLOCK_PRICE, START_COINS, START_PLOTS, STEAL_MAX_SHARE,
   STEAL_SLICE, TOTAL_PLOTS, levelForXp,
 } from './catalog.ts';
 
@@ -73,7 +73,19 @@ export class Game {
     return this.now() >= p.planted_at + CROP_BY_ID.get(p.crop_id)!.growSeconds;
   }
 
+  /**
+   * No dead end: a player with nothing planted always has enough for the cheapest seed. Not
+   * farmable: it tops up to that price, never adds to it, and to fall below it again the
+   * player has to spend the coins.
+   */
+  private topUpForSeed(userId: number): void {
+    this.db.prepare(`UPDATE users SET coins = ? WHERE id = ? AND coins < ?
+      AND NOT EXISTS (SELECT 1 FROM plots WHERE user_id = users.id AND crop_id IS NOT NULL)`)
+      .run(CHEAPEST_SEED_PRICE, userId, CHEAPEST_SEED_PRICE);
+  }
+
   farm(userId: number) {
+    this.topUpForSeed(userId); // every reply with a farm comes through here, so nobody can get stuck
     const u = this.user(userId);
     const plots = (this.db.prepare('SELECT idx, crop_id, planted_at, stolen_share FROM plots WHERE user_id = ? ORDER BY idx')
       .all(userId) as unknown as PlotRow[]).map((p) => ({
