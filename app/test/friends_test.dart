@@ -99,6 +99,7 @@ void main() {
       client: MockClient((req) async {
         if (req.url.path == '/friends/2/steal') {
           stolen.add(jsonDecode(req.body) as Map<String, dynamic>);
+          await Future<void>.delayed(const Duration(milliseconds: 150)); // a real network takes time
           return json({'amount': 1, 'earned': 2, 'xp': 1, 'farm': farmJson(coins: 202)});
         }
         return json(farmJson(ripe: true)); // GET /friends/2/farm
@@ -115,7 +116,9 @@ void main() {
     expect(stolen, isEmpty);
     expect(find.text('Красть можно только созревший урожай'), findsOneWidget);
 
-    // Plot 0 is ripe: steal.
+    // Plot 0 is ripe: steal. A double tap still steals once.
+    await tester.tapAt(plotTap(tester, 0));
+    await tester.pump(const Duration(milliseconds: 50));
     await tester.tapAt(plotTap(tester, 0));
     await pumpFrames(tester);
     expect(stolen, [

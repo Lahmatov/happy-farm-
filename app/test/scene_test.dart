@@ -50,7 +50,10 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    game.setFarm(Farm.fromJson(richFarm()), 1000);
+    // Without plot 4: its harvest bubble hangs over plot 0 and takes the taps that hit it.
+    final farm = richFarm();
+    (farm['plots'] as List)[4] = plotJson(4);
+    game.setFarm(Farm.fromJson(farm), 1000);
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }

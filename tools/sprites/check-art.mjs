@@ -20,7 +20,7 @@ const RATIO = {
   icon_coin: 1, icon_star: 1, fx_sparkle: 1,
 };
 // Slabs whose diamond centre (50%, 68.75%) must be painted.
-const SOLID = ['soil_dry', 'soil_wet', 'soil_locked', 'soil_next', 'pen'];
+const SOLID = ['soil_dry', 'soil_wet', 'soil_locked', 'soil_locked_b', 'soil_locked_c', 'soil_next', 'pen'];
 const MAX_BYTES = 400 * 1024;
 
 /** Decodes an 8-bit RGBA, non-interlaced PNG. Returns { width, height, alpha(x, y) }. */

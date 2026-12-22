@@ -63,6 +63,7 @@ abstract class _IsoTile extends PositionComponent with TapCallbacks {
   @override
   bool containsLocalPoint(Vector2 p) {
     final u = unit;
+    if (hasBubble && (p.toOffset() - _bubble.center * u).distance <= _bubble.width / 2 * u) return true;
     final dx = (p.x - anchorX * u).abs() / (tileHalfW * u * 1.08);
     final dy = (p.y - anchorY * u).abs() / (tileHalfH * u * 1.08);
     return dx + dy <= 1;
@@ -70,11 +71,16 @@ abstract class _IsoTile extends PositionComponent with TapCallbacks {
 
   Rect get canvasRect => Rect.fromLTWH(0, 0, size.x, size.y);
 
+  /// Where the harvest bubble hovers, in sprite units. Tapping it is tapping this tile, although
+  /// it covers a part of the tile behind.
+  static const _bubble = Rect.fromLTWH(76, 12, 42, 42);
+  bool get hasBubble;
+
   /// A bubble hovering at the upper right of the canvas, bobbing gently.
   void drawBubble(ui.Canvas canvas, ui.Image image, {double phase = 0}) {
     final u = unit;
     final bob = math.sin(time * 3 + phase) * 3 * u;
-    _drawSprite(canvas, image, Rect.fromLTWH(76 * u, 12 * u + bob, 42 * u, 42 * u));
+    _drawSprite(canvas, image, Rect.fromLTWH(_bubble.left * u, _bubble.top * u + bob, _bubble.width * u, _bubble.height * u));
   }
 }
 
@@ -87,6 +93,9 @@ class PlotComponent extends _IsoTile {
   String? _cropSprite;
 
   PlotComponent(this.plot, this.onTap, FarmGame owner) : super(owner);
+
+  @override
+  bool get hasBubble => stageOf(plot, serverNow) == PlotStage.ripe;
 
   @override
   void onTapDown(TapDownEvent event) => onTap(plot.index);
@@ -135,6 +144,9 @@ class AnimalComponent extends _IsoTile {
   int serverNow = 0;
 
   AnimalComponent(this.slot, this.onTap, FarmGame owner) : super(owner);
+
+  @override
+  bool get hasBubble => animalStageOf(animal, serverNow) == AnimalStage.ready;
 
   @override
   void onTapDown(TapDownEvent event) => onTap?.call(slot);
@@ -190,6 +202,7 @@ class _DecorComponent extends PositionComponent {
   final FarmGame owner;
   final DecorSpot spot;
   double _time = 0;
+  bool visible = true; // set on layout: most scenery lies outside a phone screen
 
   @override
   void update(double dt) => _time += dt;
@@ -199,7 +212,7 @@ class _DecorComponent extends PositionComponent {
   @override
   void render(ui.Canvas canvas) {
     final sp = owner.sprites;
-    if (sp == null) return;
+    if (sp == null || !visible) return;
     _drawSprite(canvas, sp[spot.sprite], Rect.fromLTWH(0, 0, size.x, size.y));
     if (spot.sprite == 'decor_windmill') {
       // The sails turn in the vertical plane, which the raised camera flattens a little.
@@ -300,7 +313,7 @@ class _CoinBurst extends PositionComponent {
   void render(ui.Canvas canvas) {
     final sp = owner.sprites;
     if (sp == null) return;
-    final k = _t / _life;
+    final k = math.min(1.0, _t / _life); // Flame may draw once more after the removal
     for (var i = 0; i < 7; i++) {
       final vx = (i - 3) * 17.0, vy = 118.0 + 22 * (i % 3);
       final s = 17 * unit * (1 - k * k);
@@ -415,7 +428,8 @@ class FarmGame extends FlameGame {
       final o = l.toScreen(Offset(d.spot.x, d.spot.y));
       d
         ..size = Vector2(d.spot.width, d.spot.height) * l.scale
-        ..position = Vector2(o.dx - d.spot.baseX * l.scale, o.dy - d.spot.baseY * l.scale);
+        ..position = Vector2(o.dx - d.spot.baseX * l.scale, o.dy - d.spot.baseY * l.scale)
+        ..visible = d.toRect().overlaps(Rect.fromLTWH(0, 0, size.x, size.y));
     }
   }
 

@@ -242,6 +242,58 @@ void robustnessTests() {
     reply.complete(json({'farm': farm(), 'earned': 20, 'xp': 5, 'levelUp': false}));
     await frames(tester);
     expect(find.text('+20 монет, +5 опыта'), findsOneWidget);
+    // Past the end of the coin animation, frame by frame.
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 17));
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tapping a harvest bubble harvests its own plot, not the one behind', (tester) async {
+    final harvested = <Object?>[];
+    final f = farm();
+    for (final i in [0, 4]) {
+      (f['plots'] as List)[i] = {...plotJson(i), 'cropId': 'radish', 'plantedAt': 900, 'readyAt': 960};
+    }
+    final api = ApiClient(
+      baseUrl: 'http://x',
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('catalog')) return json([]);
+        harvested.add((jsonDecode(req.body) as Map)['plot']);
+        return json({'farm': farm(), 'earned': 20, 'xp': 5, 'levelUp': false});
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
+    await frames(tester);
+    // The bubble centre is 33 right and 55 above the tile centre, in sprite units.
+    await tester.tapAt(plotTap(tester, 4) + const Offset(33, -55) * gameOf(tester).layout!.scale);
+    await frames(tester);
+    expect(harvested, [4]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('two plots tapped while the catalog is loading open one shop', (tester) async {
+    var calls = 0;
+    final slow = Completer<http.Response>();
+    final api = ApiClient(
+      baseUrl: 'http://x',
+      client: MockClient((req) async {
+        if (req.url.path != '/catalog') return json([]);
+        if (calls++ == 0) throw http.ClientException('offline');
+        return slow.future;
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(farm()))));
+    await frames(tester);
+    await tester.tapAt(plotTap(tester, 0));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(plotTap(tester, 1));
+    await tester.pump(const Duration(milliseconds: 50));
+    slow.complete(json(radish));
+    await frames(tester);
+    expect(calls, 2);
+    expect(find.text('Что посадим?'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -32,6 +32,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
   late final FarmGame _game = FarmGame(onPlotTap: _onPlotTap, onAnimalTap: _onAnimalTap);
   Timer? _ticker;
   final Set<String> _inFlight = {};
+  bool _shopOpen = false;
   // serverTime - local time at the moment the farm was received.
   late int _clockOffset;
 
@@ -74,6 +75,17 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
       if (e.status == 0) await _refresh(quiet: true);
     } finally {
       _inFlight.remove(tile);
+    }
+  }
+
+  /// A second tile tapped while a shop is loading or open must not stack another one.
+  Future<T?> _oneShop<T>(Future<T?> Function() open) async {
+    if (_shopOpen) return null;
+    _shopOpen = true;
+    try {
+      return await open();
+    } finally {
+      _shopOpen = false;
     }
   }
 
@@ -165,7 +177,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
         }
       });
 
-  Future<AnimalKind?> _pickAnimal() async {
+  Future<AnimalKind?> _pickAnimal() => _oneShop(() async {
     await _loadAnimalKinds();
     if (!mounted) return null;
     return showShop<AnimalKind>(context, 'Кого поселим?', (c) => [
@@ -181,7 +193,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
               onTap: () => Navigator.pop(c, k),
             ),
         ]);
-  }
+  });
 
   Future<void> _offerUnlock() async {
     final ok = await showDialog<bool>(
@@ -198,7 +210,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
     if (ok == true) _apply(await widget.api.unlockPlot());
   }
 
-  Future<Crop?> _pickSeed() async {
+  Future<Crop?> _pickSeed() => _oneShop(() async {
     await _loadCrops();
     if (!mounted) return null;
     return showShop<Crop>(context, 'Что посадим?', (c) => [
@@ -214,7 +226,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
               onTap: () => Navigator.pop(c, crop),
             ),
         ]);
-  }
+  });
 
   static String _format(int seconds) {
     if (seconds < 60) return '$seconds с';
