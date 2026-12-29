@@ -166,7 +166,7 @@ void animalTests() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('tap a ready animal collects; a producing one only shows a hint', (tester) async {
+  testWidgets('tap a ready animal collects; a producing one only shows its time', (tester) async {
     final collected = <Map<String, dynamic>>[];
     // Slot 0 is ready (readyAt 900 < serverTime 1000); slot 1 is still producing.
     final animals = [
@@ -261,10 +261,72 @@ void robustnessTests() {
     );
     await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
     await frames(tester);
-    // The bubble centre is 33 right and 55 above the tile centre, in sprite units.
-    await tester.tapAt(plotTap(tester, 4) + const Offset(33, -55) * gameOf(tester).layout!.scale);
+    // The bubble centre is 33 right and 56 above the tile centre, in sprite units.
+    await tester.tapAt(plotTap(tester, 4) + const Offset(33, -56) * gameOf(tester).zoom);
     await frames(tester);
     expect(harvested, [4]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a growing plot shows its time beside the tile; dragging hides it', (tester) async {
+    final f = farm();
+    (f['plots'] as List)[1] = {...plotJson(1), 'cropId': 'radish', 'plantedAt': 970, 'readyAt': 1090};
+    final api = ApiClient(baseUrl: 'http://x', client: MockClient((req) async => json(req.url.path == '/catalog' ? radish : [])));
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
+    await frames(tester);
+    await tester.tapAt(plotTap(tester, 1));
+    await frames(tester);
+    expect(find.textContaining('Созреет через 1 мин'), findsOneWidget);
+    expect(find.text('Редис'), findsOneWidget);
+    await tester.dragFrom(plotTap(tester, 1), const Offset(0, 90));
+    await frames(tester);
+    expect(find.byType(TileInfo), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the ready button counts what is ready and flies to it', (tester) async {
+    tester.view
+      ..physicalSize = const Size(393, 852)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final f = farm(ripe: true);
+    f['animals'] = [
+      {'slot': 3, 'kind': 'cow', 'lastCollectedAt': 100, 'readyAt': 700, 'ready': true},
+    ];
+    final api = ApiClient(baseUrl: 'http://x', client: MockClient((req) async => json([])));
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
+    await frames(tester);
+    expect(find.text('2'), findsOneWidget);
+    for (final at in [plotTap, penTap]) {
+      await tester.tap(find.text('Готово'));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final screen = tester.getSize(gameFinder);
+      expect((at(tester, at == plotTap ? 0 : 3) - screen.center(Offset.zero)).distance, lessThan(2));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tapping the lock or the price between ripe neighbours asks to buy the plot', (tester) async {
+    tester.view
+      ..physicalSize = const Size(393, 852)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final f = farm();
+    for (var i = 0; i < 6; i++) {
+      (f['plots'] as List)[i] = {...plotJson(i), 'cropId': 'corn', 'plantedAt': 900, 'readyAt': 960};
+    }
+    final api = ApiClient(baseUrl: 'http://x', client: MockClient((req) async => json([])));
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
+    await frames(tester);
+    for (final at in const [Offset(0, -40), Offset(0, 1)]) {
+      await tester.tapAt(plotTap(tester, 6) + at);
+      await frames(tester);
+      expect(find.text('Купить грядку?'), findsOneWidget);
+      await tester.tap(find.text('Нет'));
+      await frames(tester);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

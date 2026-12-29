@@ -12,6 +12,8 @@ import 'package:http/testing.dart';
 import 'package:happy_farm/src/api.dart';
 import 'package:happy_farm/src/farm_game.dart';
 import 'package:happy_farm/src/farm_screen.dart';
+import 'package:happy_farm/src/friend_farm_screen.dart';
+import 'package:happy_farm/src/friends_screen.dart';
 import 'package:happy_farm/src/iso.dart';
 import 'package:happy_farm/src/login_screen.dart';
 import 'package:happy_farm/src/models.dart';
@@ -29,7 +31,7 @@ Map<String, dynamic> richFarm() => {
         plotJson(0, crop: 'radish', planted: 900, ready: 960), // ripe
         plotJson(1, crop: 'wheat', planted: 700, ready: 1200), // growing
         plotJson(2, crop: 'carrot', planted: 100, ready: 900), // ripe
-        plotJson(3, crop: 'strawberry', planted: 950, ready: 1900), // just planted
+        plotJson(3, crop: 'strawberry', planted: 700, ready: 1300), // half grown
         plotJson(4, crop: 'corn', planted: 100, ready: 500), // ripe
         plotJson(5),
         for (var i = 6; i < 24; i++) plotJson(i),
@@ -43,17 +45,15 @@ Map<String, dynamic> richFarm() => {
     };
 
 void main() {
-  testWidgets('taps near the shared edge of two tiles go to the front tile, away from it to the right one', (tester) async {
+  testWidgets('taps on both sides of the gap between two beds go to the nearer bed', (tester) async {
     final taps = <int>[];
     final game = FarmGame(onPlotTap: taps.add);
     await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: SizedBox(width: 390, height: 640, child: GameWidget(game: game))));
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    // Without plot 4: its harvest bubble hangs over plot 0 and takes the taps that hit it.
-    final farm = richFarm();
-    (farm['plots'] as List)[4] = plotJson(4);
-    game.setFarm(Farm.fromJson(farm), 1000);
+    // Bare plots: a harvest bubble would take the taps that hit it.
+    game.setFarm(Farm.fromJson({...richFarm(), 'plots': [for (var i = 0; i < 24; i++) plotJson(i)]}), 1000);
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -62,7 +62,7 @@ void main() {
     final c0 = game.plotCenter(0), c1 = game.plotCenter(1);
     Offset at(double t) => origin + Offset.lerp(c0, c1, t)!;
 
-    for (final (t, expected) in [(0.2, 0), (0.45, 0), (0.47, 1), (0.5, 1), (0.53, 1), (0.55, 1), (0.8, 1)]) {
+    for (final (t, expected) in [(0.2, 0), (0.45, 0), (0.48, 0), (0.52, 1), (0.55, 1), (0.8, 1)]) {
       taps.clear();
       await tester.tapAt(at(t));
       await tester.pump(const Duration(milliseconds: 50));
@@ -71,28 +71,176 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  test('layout: the whole scene fits any phone, tiles keep a usable size, nothing overlaps', () {
-    for (final size in const [Size(375, 520), Size(393, 640), Size(430, 740)]) {
-      final l = IsoLayout.fit(size.width, size.height);
-      final b = IsoLayout.fieldBounds;
-      final tl = l.toScreen(b.topLeft), br = l.toScreen(b.bottomRight);
-      expect(tl.dx, greaterThanOrEqualTo(-0.5));
-      expect(tl.dy, greaterThanOrEqualTo(-0.5));
-      expect(br.dx, lessThanOrEqualTo(size.width + 0.5));
-      expect(br.dy, lessThanOrEqualTo(size.height + 0.5));
-      // A diamond tile is about 2 * tileHalfW * scale wide: keep it comfortably tappable.
-      expect(2 * tileHalfW * l.scale, greaterThan(70), reason: '$size');
+  group('camera', () {
+    const phones = [Size(375, 667), Size(393, 852), Size(430, 932)];
+    // The panels plus the safe area; only the small phone has no notch.
+    EdgeInsets insetsOf(Size s) => s.height > 700 ? const EdgeInsets.only(top: 124, bottom: 116) : const EdgeInsets.only(top: 90, bottom: 82);
+
+    test('plots and pens occupy distinct cells', () {
+      final cells = {for (final c in tileCenters) c};
+      expect(cells.length, plotCount + animalSlots);
+    });
+
+    test('the opening view shows everything owned between the panels, with tiles big enough to tap', () {
+      for (final screen in phones) {
+        final insets = insetsOf(screen);
+        for (var plots = 7; plots <= plotCount; plots++) {
+          final v = startView(tilesRect(Iterable.generate(plots), animalSlots), screen, insets);
+          Offset at(Offset scene) => (scene - v.center) * v.zoom + screen.center(Offset.zero);
+          expect(2 * tileHalfH * tapGrow * v.zoom, greaterThanOrEqualTo(44), reason: '$screen, $plots plots');
+          for (final c in [for (var i = 0; i < plots; i++) plotScene(i), for (var s = 0; s < animalSlots; s++) penScene(s)]) {
+            final p = at(c);
+            expect(p.dx, inInclusiveRange(0, screen.width), reason: '$screen, $plots plots');
+            expect(p.dy, inInclusiveRange(insets.top, screen.height - insets.bottom), reason: '$screen, $plots plots');
+          }
+          if (plots == 7) expect(2 * tileHalfW * v.zoom, greaterThanOrEqualTo(114), reason: '$screen');
+          if (plots == 7 && screen.width == 393) expect(2 * tileHalfW * v.zoom, greaterThanOrEqualTo(120));
+        }
+      }
+    });
+
+    test('the start view widens as the farm grows', () {
+      double zoom(int plots) => startView(tilesRect(Iterable.generate(plots), animalSlots), phones[1], insetsOf(phones[1])).zoom;
+      expect(zoom(13), lessThan(zoom(7)));
+      expect(zoom(24), lessThanOrEqualTo(zoom(13)));
+    });
+
+    test('the camera never shows anything outside the world', () {
+      for (final screen in [...phones, const Size(1024, 768), Size.zero]) {
+        for (final wanted in [0.0, 0.6, 1.0, 99.0]) {
+          final z = clampZoom(wanted, screen);
+          expect(z, greaterThan(0));
+          for (final far in const [Offset(-9999, -9999), Offset(9999, 9999)]) {
+            final view = Rect.fromCenter(center: clampCenter(far, z, screen), width: screen.width / z, height: screen.height / z);
+            expect(worldBounds.inflate(0.01).expandToInclude(view), worldBounds.inflate(0.01), reason: '$screen at $z');
+          }
+        }
+      }
+    });
+
+    late List<int> taps;
+    late FarmGame game;
+    Future<void> start(WidgetTester tester, {void Function(int)? onAnimal}) async {
+      taps = [];
+      game = FarmGame(onPlotTap: taps.add, onAnimalTap: onAnimal ?? (_) {});
+      tester.view
+        ..physicalSize = phones[1]
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: GameWidget(game: game)));
+      await tester.pump(const Duration(milliseconds: 50));
+      game.setFarm(Farm.fromJson(richFarm()), 1000);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
     }
-    // Plots and pens occupy distinct isometric cells.
-    final cells = <String>{};
-    for (var i = 0; i < plotCount; i++) {
-      final c = plotCell(i);
-      expect(cells.add('${c.col},${c.row}'), isTrue);
-    }
-    for (var s = 0; s < animalSlots; s++) {
-      final c = penCell(s);
-      expect(cells.add('${c.col},${c.row}'), isTrue, reason: 'pen $s collides with a plot or pen');
-    }
+
+    testWidgets('a drag moves the farm and never acts, a tap acts', (tester) async {
+      await start(tester);
+      final before = game.plotCenter(1);
+      final finger = await tester.startGesture(before);
+      for (var i = 0; i < 6; i++) {
+        await finger.moveBy(const Offset(-6, -12));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.pump(const Duration(milliseconds: 200)); // rest, so that the farm does not glide on
+      await finger.up();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(taps, isEmpty);
+      final moved = game.plotCenter(1) - before;
+      expect(moved.dx, lessThan(-15));
+      expect(moved.dy, lessThan(-30));
+
+      await tester.tapAt(game.plotCenter(1));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(taps, [1]);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a pinch zooms within limits and does not act', (tester) async {
+      await start(tester);
+      Future<void> pinch(double from, double to) async {
+        final c = phones[1].center(Offset.zero);
+        final a = await tester.startGesture(c - Offset(from, 0), pointer: 7);
+        final b = await tester.startGesture(c + Offset(from, 0), pointer: 8);
+        for (var i = 1; i <= 10; i++) {
+          await a.moveTo(c - Offset(from + (to - from) * i / 10, 0));
+          await b.moveTo(c + Offset(from + (to - from) * i / 10, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await a.up();
+        await b.up();
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      await pinch(15, 150);
+      expect(game.zoom, closeTo(maxZoom, 0.001));
+      await pinch(170, 10);
+      expect(game.zoom, closeTo(minZoom(phones[1]), 0.001));
+      expect(taps, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a new farm state keeps the camera where the player left it', (tester) async {
+      await start(tester);
+      await tester.dragFrom(game.plotCenter(1), const Offset(-60, -120));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 50)); // let the glide end
+      }
+      final view = game.sceneOnScreen;
+      final farm = richFarm();
+      (farm['plots'] as List)[6] = {...plotJson(6), 'unlocked': true};
+      game
+        ..setFarm(Farm.fromJson(farm), 1001)
+        ..insets = const EdgeInsets.only(top: 50);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(game.sceneOnScreen, view);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the sign and the price of the next plot sell it, with ripe crops all around', (tester) async {
+      await start(tester);
+      for (var next = 6; next < plotCount; next++) {
+        final farm = richFarm();
+        farm['plots'] = [for (var i = 0; i < 24; i++) {...plotJson(i, crop: i < next ? 'corn' : null, planted: 100, ready: 900), 'unlocked': i < next}];
+        game.setFarm(Farm.fromJson(farm), 1000);
+        await tester.pump(const Duration(milliseconds: 16));
+        game.flyTo(plotScene(next));
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        for (final at in const [Offset(0, -45), Offset(0, -25), Offset(-24, 1), Offset(24, 1), Offset(0, 20)]) {
+          taps.clear();
+          await tester.tapAt(game.plotCenter(next) + at * game.zoom);
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(taps, [next], reason: '$at of plot $next');
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a tap on any part of an animal goes to that animal', (tester) async {
+      final pens = <int>[];
+      await start(tester, onAnimal: pens.add);
+      for (var slot = 0; slot < 3; slot++) {
+        for (final at in const [Offset(-22, -48), Offset(0, -40), Offset(-20, -20), Offset(20, -15), Offset(0, 0)]) {
+          pens.clear();
+          await tester.tapAt(game.penCenter(slot) + at * game.zoom);
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(pens, [slot], reason: '$at of pen $slot');
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('only the next plot is for sale; wild meadow and a neighbour\'s land do nothing', (tester) async {
+      await start(tester);
+      for (final i in [6, 7]) {
+        await tester.tapAt(game.plotCenter(i));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(taps, [6]);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   test('scenery never stands on a tile or hides one', () {
@@ -100,20 +248,6 @@ void main() {
     for (final d in decor) {
       expect(hidesTile(d), isFalse, reason: '${d.sprite} at ${d.x},${d.y}');
     }
-  });
-
-  test('panels at the top and bottom never cover the field', () {
-    for (final size in const [Size(375, 667), Size(393, 852), Size(430, 932)]) {
-      final l = IsoLayout.fit(size.width, size.height, top: 100, bottom: 90);
-      expect(l.toScreen(IsoLayout.fieldBounds.topLeft).dy, greaterThanOrEqualTo(99.5));
-      expect(l.toScreen(IsoLayout.fieldBounds.bottomRight).dy, lessThanOrEqualTo(size.height - 89.5));
-      // Apple's minimum touch target is 44 pt; the diamond is the target.
-      expect(2 * tileHalfH * l.scale * 1.08, greaterThanOrEqualTo(44), reason: '$size');
-    }
-  });
-
-  test('a degenerate size never produces a zero or negative scale', () {
-    expect(IsoLayout.fit(0, 0).scale, greaterThan(0));
   });
 
   testWidgets('every sprite decodes, and the farm scene really draws them', (tester) async {
@@ -161,25 +295,17 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // SCREENSHOT_DIR=/some/dir flutter test test/scene_test.dart: real screens to look at.
-  final dir = Platform.environment['SCREENSHOT_DIR'];
-  testWidgets('a bubble over a neighbour\'s pen lets the tap through to the plot behind', (tester) async {
-    final farm = richFarm();
-    (farm['animals'] as List)[1] = {'slot': 1, 'kind': 'sheep', 'lastCollectedAt': 100, 'readyAt': 700, 'ready': true};
+  testWidgets('the bubble over a pen collects on one\'s own farm and is only a picture at a neighbour\'s', (tester) async {
     for (final own in [true, false]) {
       final plots = <int>[], pens = <int>[];
       final game = FarmGame(onPlotTap: plots.add, onAnimalTap: own ? pens.add : null);
       await tester.pumpWidget(MaterialApp(home: GameWidget(key: ValueKey(own), game: game)));
       await tester.pump(const Duration(milliseconds: 50));
-      game.setFarm(Farm.fromJson(farm), 1000);
+      game.setFarm(Farm.fromJson(richFarm()), 1000);
       await tester.pump(const Duration(milliseconds: 50));
-      // The edge of the bubble that hangs over plot 11.
-      final scale = game.layout!.scale;
-      final bubble = game.penCenter(1) + const Offset(33, -55) * scale;
-      final toPlot = game.plotCenter(11) - bubble;
-      await tester.tapAt(bubble + toPlot / toPlot.distance * 18 * scale);
+      await tester.tapAt(game.penCenter(2) + const Offset(33, -56) * game.zoom);
       await tester.pump(const Duration(milliseconds: 50));
-      expect((plots, pens).toString(), own ? '([], [1])' : '([11], [])');
+      expect((plots, pens).toString(), own ? '([], [2])' : '([], [])');
       await tester.pumpWidget(const SizedBox());
     }
   });
@@ -199,6 +325,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  // SCREENSHOT_DIR=/some/dir flutter test test/scene_test.dart: real screens to look at.
+  final dir = Platform.environment['SCREENSHOT_DIR'];
   testWidgets('screenshots', skip: dir == null, (tester) async {
     final sprites = (await tester.runAsync(Sprites.load))!;
     await tester.runAsync(() async {
@@ -244,20 +372,90 @@ void main() {
     }
 
     const crops = [
-      {'id': 'radish', 'name': 'Редис', 'seedPrice': 10, 'growSeconds': 60, 'yieldCount': 10, 'sellPrice': 2, 'xp': 5, 'unlockLevel': 1},
-      {'id': 'wheat', 'name': 'Пшеница', 'seedPrice': 20, 'growSeconds': 300, 'yieldCount': 10, 'sellPrice': 4, 'xp': 8, 'unlockLevel': 1},
-      {'id': 'carrot', 'name': 'Морковь', 'seedPrice': 40, 'growSeconds': 1800, 'yieldCount': 10, 'sellPrice': 14, 'xp': 15, 'unlockLevel': 2},
-      {'id': 'corn', 'name': 'Кукуруза', 'seedPrice': 120, 'growSeconds': 14400, 'yieldCount': 11, 'sellPrice': 40, 'xp': 60, 'unlockLevel': 5},
+      {'id': 'radish', 'name': 'Редис', 'seedPrice': 5, 'growSeconds': 60, 'yieldCount': 10, 'sellPrice': 1, 'xp': 2, 'unlockLevel': 1},
+      {'id': 'wheat', 'name': 'Пшеница', 'seedPrice': 20, 'growSeconds': 300, 'yieldCount': 24, 'sellPrice': 2, 'xp': 8, 'unlockLevel': 1},
+      {'id': 'carrot', 'name': 'Морковь', 'seedPrice': 40, 'growSeconds': 900, 'yieldCount': 27, 'sellPrice': 5, 'xp': 20, 'unlockLevel': 2},
+      {'id': 'strawberry', 'name': 'Клубника', 'seedPrice': 90, 'growSeconds': 3600, 'yieldCount': 51, 'sellPrice': 10, 'xp': 65, 'unlockLevel': 3},
+      {'id': 'corn', 'name': 'Кукуруза', 'seedPrice': 200, 'growSeconds': 7200, 'yieldCount': 58, 'sellPrice': 20, 'xp': 100, 'unlockLevel': 5},
     ];
+    const kinds = [
+      {'id': 'chicken', 'name': 'Курица', 'price': 100, 'produceSeconds': 600, 'product': 'Яйца', 'value': 40, 'xp': 8, 'unlockLevel': 1},
+      {'id': 'sheep', 'name': 'Овца', 'price': 400, 'produceSeconds': 1800, 'product': 'Шерсть', 'value': 140, 'xp': 25, 'unlockLevel': 3},
+      {'id': 'cow', 'name': 'Корова', 'price': 900, 'produceSeconds': 3600, 'product': 'Молоко', 'value': 300, 'xp': 50, 'unlockLevel': 5},
+    ];
+    Map<String, dynamic> grown(int plots) {
+      const stages = [(900, 960), (700, 1200), (400, 1150), (100, 900)];
+      return {
+        ...richFarm(),
+        'level': 12,
+        'xp': 6400,
+        'plots': [
+          for (var i = 0; i < 24; i++)
+            {...plotJson(i, crop: i < plots ? Sprites.cropIds[i * 2 % 5] : null, planted: stages[i * 3 % 4].$1, ready: stages[i * 3 % 4].$2), 'unlocked': i < plots},
+        ],
+      };
+    }
+
     final api = ApiClient(
       baseUrl: 'http://x',
-      client: MockClient((req) async => http.Response.bytes(utf8.encode(jsonEncode(req.url.path == '/catalog' ? crops : req.url.path == '/animal-catalog' ? [] : richFarm())), 200)),
+      client: MockClient((req) async => http.Response.bytes(
+          utf8.encode(jsonEncode(switch (req.url.path) {
+            '/catalog' => crops,
+            '/animal-catalog' => kinds,
+            '/friends' => [
+                {'id': 2, 'name': 'Борис', 'level': 7},
+                {'id': 3, 'name': 'Тётя Клава', 'level': 12},
+                {'id': 4, 'name': 'Дима', 'level': 2},
+                {'id': 5, 'name': 'Соня', 'level': 5},
+              ],
+            '/friend-requests' => [
+                {'id': 6, 'name': 'Марина', 'level': 3},
+              ],
+            _ => {...grown(9), 'name': 'Борис'},
+          })),
+          200)),
     );
-    Widget farm() => FarmScreen(api: api, initial: Farm.fromJson(richFarm()), sprites: sprites);
-    const pro = Size(393, 852);
+    Widget farm([Map<String, dynamic>? json]) => FarmScreen(api: api, initial: Farm.fromJson(json ?? richFarm()), sprites: sprites);
+    Future<void> pinchOut() async {
+      final c = tester.getCenter(gameFinder);
+      final a = await tester.startGesture(c - const Offset(170, 0), pointer: 7), b = await tester.startGesture(c + const Offset(170, 0), pointer: 8);
+      for (var x = 160.0; x > 40; x -= 10) {
+        await a.moveTo(c - Offset(x, 0));
+        await b.moveTo(c + Offset(x, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await a.up();
+      await b.up();
+    }
+
+    const pro = Size(393, 852), se = Size(375, 667), max = Size(430, 932);
+    const boris = Friend(id: 2, name: 'Борис', level: 7);
     await shoot('scene', pro, farm());
-    await shoot('scene_se', const Size(375, 667), farm());
+    await shoot('scene_se', se, farm());
+    await shoot('scene_max', max, farm());
+    Map<String, dynamic> ripe(int plots) => {
+          ...grown(plots),
+          'plots': [for (var i = 0; i < 24; i++) {...plotJson(i, crop: i < plots ? Sprites.cropIds[i % 5] : null, planted: 100, ready: 900), 'unlocked': i < plots}],
+        };
+    await shoot('all_ripe', pro, farm(ripe(6)));
+    await shoot('all_ripe_10', pro, farm(ripe(10)));
+    await shoot('info', pro, farm(), act: () => tester.tapAt(plotTap(tester, 1)));
+    await shoot('zoomed_out', pro, farm(), act: pinchOut);
+    await shoot('full', pro, farm(grown(24)));
+    await shoot('full_se', se, farm(grown(24)));
     await shoot('shop', pro, farm(), act: () => tester.tapAt(plotTap(tester, 5)));
+    await shoot('shop_animals_se', se, farm(), act: () => tester.tapAt(penTap(tester, 3)));
+    await shoot('unlock', pro, farm(), act: () => tester.tapAt(plotTap(tester, 6)));
+    await shoot('friends', pro, FriendsScreen(api: api));
+    await shoot('friends_se', se, FriendsScreen(api: api));
+    for (final (name, size) in [('neighbour', pro), ('neighbour_se', se)]) {
+      await shoot(name, size, FriendFarmScreen(api: api, friend: boris), act: () async => gameOf(tester).sprites = sprites);
+    }
+    await shoot('toast', pro, FriendFarmScreen(api: api, friend: boris), act: () async {
+      gameOf(tester).sprites = sprites;
+      await tester.tapAt(plotTap(tester, 3));
+    });
     await shoot('login', pro, LoginScreen(api: api, saveToken: (_) async {}, onLoggedIn: (_) {}));
+    await shoot('login_se', se, LoginScreen(api: api, saveToken: (_) async {}, onLoggedIn: (_) {}));
   });
 }

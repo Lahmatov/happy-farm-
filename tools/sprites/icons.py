@@ -1,33 +1,82 @@
-"""Icons, harvest bubbles and effects, seen from the front."""
+"""Icons, harvest bubbles and effects, seen from the front.
+
+Everything is modelled in the XZ plane facing -Y (smaller y is nearer to the viewer); `front`
+then turns it towards the raised camera.
+"""
 import math
 
-from mathutils import Vector, noise  # noqa: F401
+import bpy
+from mathutils import Matrix, Vector
 
-from kit import (HALF, UP, ball, box, everything, fuse, ground, group, ink_width, iso, j, leaf, mat, mesh, rgb, rnd, shadow_catcher, tube)  # noqa: F401
-from crops import berry, cob, frond
-from shapes import *  # noqa: F401,F403
+from kit import INK, ball, everything, ink_width, mat, mesh, rgb, tube
+from shapes import TAU
+
+GOLD = ('#f0a21a', '#ffdc4e')
+GREEN = ('#3c9a34', '#a5dc4f')
 
 
-def front(objs=None):
-    """Tilts a model built in the XZ plane so that it faces the raised camera."""
-    import bpy
-    from mathutils import Matrix
+def front():
+    """Tilts the finished model so that it faces the raised camera. The kit's own contour is off:
+    `outline` draws rounder ones."""
+    ink_width(0)
+    move(everything(), Matrix.Rotation(math.radians(-30), 4, 'X'))
+
+
+def move(objs, m):
     bpy.context.view_layer.update()
-    r = Matrix.Rotation(math.radians(-30), 4, 'X')
-    for o in objs or everything():
-        o.matrix_world = r @ o.matrix_world
+    for o in objs:
+        o.matrix_world = m @ o.matrix_world
 
 
-def prism(outline, depth, material, bevel=0.2, y=0.0):
+def place(objs, x=0.0, z=0.0, size=1.0, tilt=0.0, y=0.0):
+    """Turns clockwise by `tilt`, scales, then shifts. Items are drawn around the origin."""
+    move(objs, Matrix.Translation((x, y, z)) @ Matrix.Rotation(tilt, 4, 'Y') @ Matrix.Scale(size, 4))
+
+
+def paint(colour):
+    """Exact flat colour that takes no light or shadow: spots, highlights, contours."""
+    if colour in bpy.data.materials:
+        return bpy.data.materials[colour]
+    m = bpy.data.materials.new(colour)
+    m.use_nodes = True
+    n = m.node_tree.nodes
+    e = n.new('ShaderNodeEmission')
+    e.inputs['Color'].default_value = rgb(colour)
+    m.node_tree.links.new(e.outputs[0], n['Material Output'].inputs['Surface'])
+    return m
+
+
+def outline(objs, width=0.12):
+    """Dark contour: a flat, slightly larger copy of each object standing at its middle depth, so
+    that parts get a line where they overlap each other. Small details marked `plain` have none."""
+    bpy.context.view_layer.update()
+    ink = paint(INK)
+    for o in objs:
+        if o.get('plain'):
+            continue
+        m = o.matrix_world
+        nm = m.to_3x3().inverted().transposed()
+        pts = [m @ v.co + (nm @ v.normal).normalized() * width for v in o.data.vertices]
+        mid = (min(p.y for p in pts) + max(p.y for p in pts)) / 2
+        card = mesh([(p.x, mid + (p.y - mid) * 0.02, p.z) for p in pts], [tuple(f.vertices) for f in o.data.polygons], ink)
+        card.visible_shadow = card.visible_diffuse = card.visible_glossy = False
+
+
+def plain(o):
+    o['plain'] = True
+    return o
+
+
+def prism(points, depth, material, bevel=0.2, y=0.0):
     """Extruded outline with rounded rims. The outline must be visible whole from its centre."""
-    n, k = len(outline), 6
-    cx, cz = sum(p[0] for p in outline) / n, sum(p[1] for p in outline) / n
-    size = min(math.hypot(x - cx, z - cz) for x, z in outline)
+    n, k = len(points), 6
+    cx, cz = sum(p[0] for p in points) / n, sum(p[1] for p in points) / n
+    size = min(math.hypot(x - cx, z - cz) for x, z in points)
     bevel = min(bevel, depth / 2, size * 0.5)
     arc = [math.pi / 2 * i / k for i in range(k + 1)]
-    front = [(1 - bevel / size * (1 - math.sin(a)), -depth / 2 + bevel * (1 - math.cos(a))) for a in arc]
-    rings = [(0.45 * front[0][0], front[0][1])] + front + [(s, -yy) for s, yy in reversed(front)]
-    v = [(cx + (x - cx) * s, y + yy, cz + (z - cz) * s) for s, yy in rings for x, z in outline]
+    near = [(1 - bevel / size * (1 - math.sin(a)), -depth / 2 + bevel * (1 - math.cos(a))) for a in arc]
+    rings = [(0.45 * near[0][0], near[0][1])] + near + [(s, -yy) for s, yy in reversed(near)]
+    v = [(cx + (x - cx) * s, y + yy, cz + (z - cz) * s) for s, yy in rings for x, z in points]
     v += [(cx, y - depth / 2, cz), (cx, y + depth / 2, cz)]
     f = [(r * n + i, (r + 1) * n + i, (r + 1) * n + (i + 1) % n, r * n + (i + 1) % n) for r in range(len(rings) - 1) for i in range(n)]
     last = (len(rings) - 1) * n
@@ -35,153 +84,325 @@ def prism(outline, depth, material, bevel=0.2, y=0.0):
     return mesh(v, f, material)
 
 
-def star_outline(r1, r2, round_=3):
-    pts = []
-    for i in range(10):
-        a = math.pi / 2 + i * math.pi / 5
-        r = r1 if i % 2 == 0 else r2
-        pts.append(Vector((math.cos(a) * r, math.sin(a) * r)))
+def curve(points, n=24):
+    """Smooth curve through a few points given as tuples of any length."""
+    p = [Vector(points[0])] + [Vector(q) for q in points] + [Vector(points[-1])]
+    out = []
+    for i in range(n + 1):
+        t = i / n * (len(points) - 1)
+        k = min(int(t), len(points) - 2)
+        t -= k
+        a, b, c, d = p[k:k + 4]
+        out.append(b + (c - a) * (t / 2) + (a * 2 - b * 5 + c * 4 - d) * (t * t / 2) + (b * 3 - a - c * 3 + d) * (t ** 3 / 2))
+    return out
+
+
+def blob(points, material, y=0.0, flat=0.6, seg=28):
+    """Fat round shape along a curve of (x, z, radius), squeezed in depth by `flat`."""
+    c = curve(points)
+    caps = []
+    for end, inner in ((c[0], c[1]), (c[-1], c[-2])):  # half round ends instead of flat cuts
+        d = Vector((end[0] - inner[0], end[1] - inner[1])).normalized() * end[2] * 0.8
+        caps.append([Vector((end[0] + d[0] * math.sin(a), end[1] + d[1] * math.sin(a), end[2] * math.cos(a))) for a in (0.3, 0.6, 0.9, 1.2, 1.5)])
+    c = caps[0][::-1] + c + caps[1]
+    o = tube([(p[0], 0, p[1]) for p in c], [max(p[2], 0.004) for p in c], material, seg)
+    for v in o.data.vertices:
+        v.co.y = v.co.y * flat + y
+    return o
+
+
+def stroke(points, r, material, y):
+    """Painted line or spot lying on top of a shape."""
+    return plain(blob([(x, z, r) for x, z in points], material, y, 0.35, 10))
+
+
+def dot(x, z, rx, rz, material, y, turn=0.0):
+    return plain(ball((x, y, z), (rx, 0.06, rz), material, (0, turn, 0)))
+
+
+def shine(x, z, rx, rz, y, turn=0.6):
+    """The single painted highlight of an item."""
+    return dot(x, z, rx, rz, paint('#fff8e6'), y, turn)
+
+
+def circle(r, x=0.0, z=0.0, n=80):
+    return [(x + math.cos(TAU * i / n) * r, z + math.sin(TAU * i / n) * r) for i in range(n)]
+
+
+def star_outline(r1, r2, tips=5, round_=3):
+    pts = [Vector((math.cos(a), math.sin(a))) * (r2 if i % 2 else r1)
+           for i in range(2 * tips) for a in [math.pi / 2 + i * math.pi / tips]]
     for _ in range(round_):  # Chaikin corner cutting rounds the points
-        out = []
-        for i, p in enumerate(pts):
-            q = pts[(i + 1) % len(pts)]
-            out += [p.lerp(q, 0.2), p.lerp(q, 0.8)]
-        pts = out
-    return [(p.x, p.y) for p in pts]
+        pts = [p.lerp(pts[(i + 1) % len(pts)], t) for i, p in enumerate(pts) for t in (0.2, 0.8)]
+    return [tuple(p) for p in pts]
+
+
+def fat_leaf(x, z, angle, length, width, bend=0.3, y=0.0, colours=GREEN):
+    """Broad leaf with a light rib. `angle` is clockwise from straight up."""
+    at = lambda t: (x + math.sin(angle + bend * t) * length * t, z + math.cos(angle + bend * t) * length * t)
+    shape = ((0, 0.25), (0.3, 0.8), (0.62, 1.0), (0.86, 0.6), (1, 0.05))
+    blob([(*at(t), width * w) for t, w in shape], mat(*colours), y, 0.4)
+    stroke([at(0.12), at(0.45), at(0.78)], width * 0.13, mat('#d6f08a'), y - width * 0.4)
+
+
+# ------------------------------------------------------------------ produce
+
+
+def radish():
+    for a, ln, y in ((-0.75, 1.9, 0.25), (0.75, 1.8, 0.2), (0.0, 2.25, 0.0)):
+        fat_leaf(a * 0.35, 0.75, a, ln, 0.56, 0.35 * a, y)
+    blob([(0.1, -0.9, 0.55), (0.12, -1.45, 0.3), (0.3, -2.0, 0.12), (0.55, -2.35, 0.03)], mat('#f6c9d2', '#fff3ee'), 0.1, 0.8)
+    blob([(0, 1.05, 0.25), (0, 0.85, 0.85), (0, 0.1, 1.36), (0.03, -0.65, 1.02), (0.1, -1.2, 0.3)], mat('#d3134a', '#ff4a78'), 0, 0.7)
+    shine(-0.62, 0.42, 0.2, 0.36, -0.86)
+
+
+def wheat():
+    grain, straw = mat(*GOLD), mat('#d98c1c', '#f6c444')
+    for lean, y in ((-0.5, 0.3), (0.5, 0.3), (0.0, 0.0)):
+        d, side = Vector((math.sin(lean), math.cos(lean))), Vector((math.cos(lean), -math.sin(lean)))
+        base = Vector((0, -1.3))
+        at = lambda along, across=0.0: tuple(base + d * along + side * across)
+        blob([(*at(-1.05), 0.13), (*at(0.5), 0.12), (*at(1.6), 0.12)], straw, y)
+        for g in range(3):
+            for s in (-1, 1):
+                x, z = at(1.5 + 0.62 * g, s * 0.36)
+                ball((x, y - 0.1 * g, z), (0.34, 0.28, 0.5), grain, (0, lean + s * 0.42, 0))
+        x, z = at(3.35)
+        ball((x, y - 0.3, z), (0.32, 0.28, 0.52), grain, (0, lean, 0))
+    blob([(-0.42, -1.3, 0.2), (0, -1.36, 0.22), (0.42, -1.3, 0.2)], mat('#b8322a', '#e8543f'), -0.35)
+
+
+def carrot():
+    for a, ln, y in ((-0.7, 1.6, 0.3), (0.7, 1.55, 0.25), (-0.05, 1.95, 0.05)):
+        fat_leaf(a * 0.3, 1.0, a, ln, 0.46, 0.25 * a, y)
+    blob([(0, 1.35, 0.3), (0, 1.1, 0.86), (0, 0.45, 1.06), (0, -0.6, 0.78), (0.05, -1.7, 0.4), (0.12, -2.35, 0.06)], mat('#f0700f', '#ff9a2b'), 0, 0.7)
+    crease = mat('#c94f05')
+    for x, z, w in ((-0.72, 0.1, 0.5), (0.42, -0.42, 0.42), (-0.36, -1.02, 0.36)):
+        stroke([(x - w / 2, z + 0.03), (x, z - 0.05), (x + w / 2, z)], 0.07, crease, -0.72 + 0.12 * abs(z))
+    shine(-0.45, 0.82, 0.16, 0.34, -0.66, 0.5)
+
+
+def strawberry():
+    blob([(0, 1.25, 0.5), (0, 0.95, 1.28), (0, 0.2, 1.5), (0, -0.8, 1.05), (0, -1.65, 0.42), (0, -1.95, 0.05)], mat('#cf1f2c', '#ff4b46'), 0, 0.65)
+    for x, z in ((-0.98, -0.42), (0.0, -0.1), (0.92, -0.15), (-0.5, -0.8), (0.5, -0.8), (0.02, -1.4)):
+        dot(x, z, 0.1, 0.17, mat('#ffd75a'), -0.93 + 0.3 * abs(x) ** 2 + 0.17 * max(0, -z) ** 1.5)
+    for a, ln, y in ((-1.85, 1.4, -0.55), (1.85, 1.4, -0.55), (-2.4, 1.35, -0.8), (2.4, 1.35, -0.8), (3.14, 1.15, -0.95)):
+        fat_leaf(0, 1.35, a, ln, 0.31, 0, y)
+    blob([(0, 1.3, 0.2), (0.08, 1.75, 0.17), (0.3, 2.1, 0.2)], mat(*GREEN), -0.9)
+    shine(-0.88, 0.22, 0.17, 0.32, -0.9)
+
+
+def corn():
+    width = lambda z: 1.08 * math.sqrt(1 - ((z + 0.3) / 2.75) ** 2)
+    blob([(0, z, width(z) * 0.95 + 0.15) for z in (-1.5, -0.6, 0.4, 1.2, 1.75)], mat('#d98c1c', '#f0a21a'), 0, 0.3)
+    kernel = mat(*GOLD)
+    for row in range(8):
+        z = -1.25 + 0.46 * row
+        r = width(z)
+        for k in range(5):
+            a = (k - 2) * 0.6
+            plain(ball((math.sin(a) * r, -math.cos(a) * r * 0.8, z), (0.31 * math.cos(a) + 0.06, 0.2, 0.26), kernel, seg=16))
+    for s in (-1, 1):
+        blob([(0.1 * s, -2.2, 0.3), (0.72 * s, -1.4, 0.62), (1.12 * s, -0.3, 0.46), (1.5 * s, 0.75, 0.04)], mat(*GREEN), -0.75, 0.5)
+        stroke([(0.35 * s, -1.9), (0.82 * s, -1.2), (1.18 * s, -0.2)], 0.07, mat('#d6f08a'), -1.05)
+
+
+def egg():
+    shape = [(math.pi * i / 16, 1.42 + 0.2 * math.cos(math.pi * i / 16)) for i in range(17)]
+    blob([(0, 0.35 - math.cos(a) * 1.75, math.sin(a) * r) for a, r in shape], mat('#e8b98a', '#ffe0ba'), 0, 0.7)
+    for x, z, r in ((0.45, 1.25, 0.15), (0.88, 0.55, 0.2), (0.15, 0.55, 0.13), (-0.2, 1.62, 0.12), (-0.8, -0.1, 0.18), (0.3, -0.1, 0.15)):
+        dot(x, z, r, r * 1.15, paint('#b8743c'), -1.05 + 0.33 * abs(x) ** 2 + 0.14 * max(0, z) ** 2)
+    shine(-0.62, 0.95, 0.2, 0.38, -0.8)
+    blob([(-1.45, -0.95, 0.42), (-0.7, -1.35, 0.72), (0, -1.45, 0.78), (0.7, -1.35, 0.72), (1.45, -0.95, 0.42)], mat('#c07a1e', '#e8a83a'), -0.9)
+    light = mat('#f0b840', '#ffdf86')
+    for x0, z0, x1, z1 in ((-1.7, -0.75, -0.2, -1.2), (-0.7, -0.75, 0.75, -1.15), (0.35, -0.8, 1.6, -0.7), (-1.3, -1.35, 0.1, -1.7), (0.1, -1.6, 1.4, -1.15), (-0.45, -2.0, 0.7, -1.95)):
+        stroke([(x0, z0), ((x0 + x1) / 2, (z0 + z1) / 2 - 0.08), (x1, z1)], 0.14, light, -1.42)
+    for x, z, dx, dz in ((-1.7, -0.75, -0.5, 0.4), (1.65, -0.75, 0.5, 0.45), (1.5, -1.25, 0.6, 0.05)):  # loose straws
+        blob([(x, z, 0.13), (x + dx, z + dz, 0.1)], light, -0.8)
+
+
+def wool():
+    strand = mat('#ecdcbc', '#fffaf0')
+    blob([(0.9, -1.4, 0.25), (1.5, -1.85, 0.25), (2.1, -1.7, 0.25), (2.3, -1.15, 0.23)], mat('#fff0d4', '#fffaf0'), -0.6)
+    ball((0, 0, 0), (1.8, 1.2, 1.8), mat('#d3b888', '#e6cfa2'))
+    r = 1.56
+    for turn, near, reach, rows in ((0.7, 0.0, 1.6, (-1.25, -0.75, -0.25, 0.25, 0.75, 1.2, 1.5)), (-0.8, 0.35, 1.2, (-1.3, -0.8, -0.3))):
+        for off in rows:
+            c = math.sqrt(r * r - off * off)
+            pts = [Vector((math.sin(a) * c, -math.cos(a) * c - near, off - 0.25 * math.cos(a))) for a in [reach * (i / 15 - 1) for i in range(31)]]
+            plain(tube([Matrix.Rotation(turn, 3, 'Y') @ p for p in pts], [0.25 * min(1, math.sin(math.pi * (i + 1) / 32) * 3) for i in range(31)], strand, 14))
+
+
+def milk():
+    blob([(0, -2.0, 0.95), (0, -1.9, 1.2), (0, -0.4, 1.24), (0, 0.45, 1.2), (0, 1.05, 0.72), (0, 1.7, 0.66)], mat('#dfe9f2', '#ffffff'), 0, 0.75)
+    prism([(-0.86, 1.45), (0, 1.38), (0.86, 1.45), (0.92, 1.6), (0.84, 2.15), (0.7, 2.28), (0, 2.32), (-0.7, 2.28), (-0.84, 2.15), (-0.92, 1.6)], 1.3, mat('#b8322a', '#e8543f'), 0.2)
+    blob([(0, -1.6, 1.25), (0, -1.5, 1.29), (0, 0.0, 1.29), (0, 0.1, 1.25)], mat('#2f86d8', '#5db4f5'), 0, 0.77)
+    blob([(0, -1.15, 0.38), (0, -0.85, 0.46), (0, -0.4, 0.24), (0, -0.12, 0.03)], paint('#fffaea'), -1.12, 0.2)['plain'] = True
+    shine(-0.62, 0.62, 0.13, 0.26, -0.8, 0.45)
+
+
+# item, clockwise tilt, size, shift inside the disc
+BUBBLES = {
+    'radish': (radish, 0.35, 0.97, (0.0, -0.2)),
+    'wheat': (wheat, 0.12, 0.95, (0, -0.2)),
+    'carrot': (carrot, 0.5, 0.95, (-0.1, -0.15)),
+    'strawberry': (strawberry, 0.22, 1.12, (0, -0.1)),
+    'corn': (corn, 0.38, 1.05, (0, 0)),
+    'egg': (egg, 0.1, 1.05, (0, 0)),
+    'wool': (wool, -0.05, 1.12, (-0.12, 0.02)),
+    'milk': (milk, 0.2, 1.05, (0, 0)),
+}
+
+
+def bubble(kind):
+    z0 = 0.42
+    # Rim and pointer are one outline: at each angle the farthest of a big circle and a row of
+    # shrinking circles that runs down to the tip.
+    circles = [(0.0, 2.58)] + [(1.7 + 1.38 * t, 0.85 - 0.67 * t) for t in [i / 40 for i in range(41)]]
+    rim = []
+    for i in range(480):
+        a = TAU * i / 480  # from the pointer, counterclockwise
+        reach = 0
+        for d, r in circles:
+            h = r * r - (d * math.sin(a)) ** 2
+            if h >= 0:
+                reach = max(reach, d * math.cos(a) + math.sqrt(h))
+        rim.append((math.sin(a) * reach, z0 - math.cos(a) * reach))
+    prism(rim, 0.6, mat('#d98a35', '#f7c266'), 0.16, 0.5)
+    plain(prism(circle(2.2, 0, z0), 0.5, paint('#efdcb6'), 0.03, 0.4))
+    plain(prism(circle(2.1, -0.09, z0 + 0.09), 0.5, paint('#fffaea'), 0.03, 0.36))
+    before = set(everything())
+    make, tilt, size, (x, z) = BUBBLES[kind]
+    make()
+    new = [o for o in everything() if o not in before]
+    place(new, x, z0 + z, size, tilt, -1.6)
+    outline(everything())
+    front()
+
+
+# ------------------------------------------------------------------ interface icons
 
 
 def coin():
-    gold = mat('#f29a0b', '#ffd83c', rough=0.25, coat=0.7)
-    deep = mat('#d97f06', '#f7b41e', rough=0.35, coat=0.4)
-    circ = lambda r: [(math.cos(TAU * i / 72) * r, math.sin(TAU * i / 72) * r) for i in range(72)]
-    prism(circ(2.15), 0.6, gold, 0.16)
-    prism(circ(1.72), 0.64, deep, 0.05)
-    prism(star_outline(1.35, 0.68, 2), 0.95, mat('#ffcf2e', '#fff09a', rough=0.22, coat=0.8), 0.12)
+    prism(circle(2.12), 0.6, mat('#e8930f', '#ffd23c'), 0.18, 0.3)
+    plain(prism(circle(1.68), 0.6, mat('#c97a0c'), 0.03, 0.2))
+    plain(prism(circle(1.6, 0.06, -0.06), 0.6, mat('#ffc62e', '#ffb51f'), 0.03, 0.16))
+    gold = mat('#fff0a0')
+    blob([(0, -1.1, 0.17), (0, -0.4, 0.16), (0, 0.2, 0.15)], gold, -0.3)
+    for s in (-1, 1):
+        blob([(0, -0.1, 0.1), (0.4 * s, 0.25, 0.36), (0.75 * s, 0.6, 0.38), (1.1 * s, 0.95, 0.04)], gold, -0.35, 0.4)
+    outline(everything())
     front()
 
 
 def star():
-    prism(star_outline(2.75, 1.65), 0.9, mat('#2f8f1e', '#5fc02f', rough=0.4, coat=0.4), 0.35, 0.25)
-    prism(star_outline(2.4, 1.42), 0.9, mat('#55b52b', '#b4ec55', rough=0.25, coat=0.8), 0.38, -0.25)
-    group(everything(), (0, 0, -0.12))
+    prism(star_outline(2.75, 1.7), 0.8, mat('#2f8a2b', '#4fae35'), 0.3, 0.3)
+    plain(prism(star_outline(2.25, 1.38), 0.8, mat('#7fcf3a', '#c8f06a'), 0.3, -0.1))
+    shine(-0.62, 0.62, 0.17, 0.42, -0.52, 0.75)
+    place(everything(), 0, -0.12, 1.0, 0.1)
+    outline(everything())
     front()
 
 
 def sparkle():
-    glow = mat('#ffd75a', '#fff6cf', rough=0.4, glow=1.2)
-    for (x, z), r in (((-0.25, -0.2), 1.75), ((1.25, 1.25), 0.72)):
-        pts = []
-        for i in range(8):
-            a = math.pi / 2 + i * math.pi / 4
-            q = r if i % 2 == 0 else r * 0.24
-            pts.append((x + math.cos(a) * q, z + math.sin(a) * q))
-        prism(pts, 0.35 * r, glow, 0.12 * r)
+    for x, z, r in ((-0.25, -0.2, 1.7), (1.25, 1.25, 0.65)):
+        for size, colour, y in ((1.0, '#ffc02e', 0.0), (0.66, '#fff6cf', -0.4)):
+            o = prism(star_outline(r * size, r * size * 0.34, 4, 2), 0.3, paint(colour), 0.05, y)
+            place([o], x, z)
     front()
 
 
-def bubble(kind):
-    white = mat('#e9f1f7', '#ffffff', rough=0.3, coat=0.5, glow=0.25)
-    rim = mat('#c98a3e', '#e9b266', rough=0.5)
-    for r, m, y in ((2.95, rim, 0.35), (2.62, white, 0.0)):
-        out = [(math.cos(TAU * i / 80) * r, 0.25 + math.sin(TAU * i / 80) * r) for i in range(80)]
-        prism(out, 0.5, m, 0.2, y)
-        if m is rim:
-            prism([(-0.95, -1.7), (0.95, -1.7), (0.0, -3.1)], 0.5, m, 0.12, y)
-    before = set(everything())
-    ITEMS[kind]()
-    new = [o for o in everything() if o not in before]
-    import bpy
-    bpy.context.view_layer.update()
-    pts = [o.matrix_world @ Vector(c) for o in new for c in o.bound_box]
-    lo = Vector([min(p[i] for p in pts) for i in range(3)])
-    hi = Vector([max(p[i] for p in pts) for i in range(3)])
-    s = 4.0 / max(hi.x - lo.x, hi.z - lo.z)
-    c = (lo + hi) / 2 * s
-    group(new, (-c.x, -1.8 - c.y, 0.25 - c.z), 0, s)
+def farmer(shirt, hair, braids):
+    skin, straw, dark = mat('#f0a878', '#ffcfa2'), mat('#e39a2c', '#ffd873'), paint(INK)
+    bust = [(math.cos(math.pi * i / 40) * 1.5, -2.5 + math.sin(math.pi * i / 40) ** 0.8 * 1.7) for i in range(41)]
+    prism(bust + [(-1.4, -2.65), (0, -2.75), (1.4, -2.65)], 0.8, mat(*shirt), 0.3, 0.5)
+    for s in (-1, 1):
+        if braids:
+            blob([(1.05 * s, 0.2, 0.38), (1.32 * s, -0.55, 0.4), (1.3 * s, -1.1, 0.24)], mat(*hair), 0.1)
+            ball((1.33 * s, -0.25, -1.0), (0.3, 0.2, 0.17), mat(*shirt))
+        else:
+            blob([(1.0 * s, 0.4, 0.3), (1.12 * s, 0.0, 0.32)], mat(*hair), 0.1)
+    blob([(0, 0.7, 0.9), (0, 0.2, 1.2), (0, -0.35, 1.14), (0, -0.7, 0.8)], skin, 0, 0.7)
+    for s in (-1, 1):
+        dot(0.43 * s, 0.0, 0.17, 0.25, dark, -0.9)
+        dot(0.43 * s - 0.05, 0.08, 0.06, 0.08, paint('#ffffff'), -1.0)
+        dot(0.78 * s, -0.4, 0.22, 0.15, paint('#f58a6c'), -0.72)
+    if braids:
+        stroke([(-0.3, -0.42), (0, -0.6), (0.3, -0.42)], 0.08, dark, -0.86)
+    else:  # moustache
+        blob([(-0.62, -0.3, 0.08), (-0.3, -0.36, 0.2), (0, -0.28, 0.16), (0.3, -0.36, 0.2), (0.62, -0.3, 0.08)], mat(*hair), -0.9)
+    ball((0, -0.4, 1.0), (1.85, 0.6, 0.34), straw)
+    blob([(0, 1.6, 0.98), (0, 1.7, 0.94), (0, 1.85, 0.82)], straw, -0.8, 0.5)
+    blob([(-0.9, 1.34, 0.12), (-0.45, 1.24, 0.17), (0, 1.21, 0.18), (0.45, 1.24, 0.17), (0.9, 1.34, 0.12)], mat(*shirt), -1.45)
+
+
+def friends():
+    for args, x, z, tilt, y in (((('#2f78c8', '#5db4f5'), ('#6b3a1a', '#8f5327'), False), 1.2, 0.5, 0.1, 1.6),
+                                ((('#b8322a', '#f0604a'), ('#c96a1c', '#f0a040'), True), -1.15, -0.1, -0.1, -0.6)):
+        before = set(everything())
+        farmer(*args)
+        new = [o for o in everything() if o not in before]
+        place(new, x, z, 0.82, tilt, y)
+    outline(everything())
     front()
 
 
-def item_radish():
-    ball((0, 0, 0), (1.15, 1.15, 1.1), mat('#e8325f', '#d9042f', rough=0.25, coat=0.8))
-    tube([(0, 0, -0.9), (0.05, 0, -1.5), (0.2, 0, -2.0)], [0.35, 0.12, 0.03], mat('#fbe6ea', rough=0.4))
-    for a in (-2.7, -2.1, -1.57, -1.0, -0.4):
-        leaf((0, 0, 0.95), a, 2.1, 0.5, m_leaf(), rise=1.45 - 0.35 * abs(a + 1.57), droop=0.5, ruffle=0.12, tip=1.4)
+def basket():
+    wood, light = mat('#9a5f2e', '#c98a48'), mat('#d79a52', '#f0c080')
+    blob([(-1.95, -0.6, 0.2), (-1.8, 1.2, 0.2), (-1.0, 2.35, 0.2), (0, 2.62, 0.2), (1.0, 2.35, 0.2), (1.8, 1.2, 0.2), (1.95, -0.6, 0.2)], light, 1.2)
+    for make, x, z, size, tilt, y in ((carrot, -1.0, 0.1, 0.52, -0.35, 0.4), (corn, 1.0, 0.35, 0.52, 0.3, 0.5), (radish, 0.0, 0.1, 0.62, 0.05, -0.1)):
+        before = set(everything())
+        make()
+        place([o for o in everything() if o not in before], x, z, size, tilt, y)
+    prism([(2.2, -0.4), (0, -0.4), (-2.2, -0.4), (-1.75, -2.35), (-1.45, -2.6), (0, -2.65), (1.45, -2.6), (1.75, -2.35)], 1.4, wood, 0.2, -0.9)
+    for row, (z, w) in enumerate(((-1.12, 1.95), (-1.66, 1.58), (-2.2, 1.65))):  # woven strips
+        for i in range(4 + row % 2):
+            x = (i - (3 + row % 2) / 2) * w * 0.47
+            plain(ball((x, -1.6, z), (w * 0.2, 0.12, 0.2), light))
+    blob([(-2.2, -0.45, 0.3), (0, -0.55, 0.34), (2.2, -0.45, 0.3)], light, -1.5)
+    place(everything(), 0, -0.02, 0.95)
+    outline(everything())
+    front()
 
 
-def item_wheat():
-    grain = mat('#e39a1d', '#ffdf6e', rough=0.42, coat=0.25)
-    for lean in (-0.42, 0, 0.42):
-        d = Vector((math.sin(lean), 0, math.cos(lean)))
-        side = Vector((d.z, 0, -d.x))
-        b = Vector((0, 0, -2.2))
-        y = Vector((0, -0.3 if lean == 0 else 0, 0))
-        tube([b, b + d * 2.4 + y], 0.09, mat('#c08a24', '#f3cb52'), seg=8)
-        for g in range(6):
-            c = b + d * (2.0 + 0.42 * g) + y
-            for s in (-1, 1):
-                ball(c + side * s * 0.26, (0.26, 0.26, 0.42), grain, (0, lean + s * 0.45, 0), seg=14)
-        ball(b + d * 4.7 + y, (0.22, 0.22, 0.42), grain, (0, lean, 0), seg=14)
+def lock():
+    steel = mat('#7f93a6', '#b9c9d6')
+    blob([(-1.12, -0.2, 0.33), (-1.12, 1.1, 0.33), (-0.8, 1.95, 0.33), (0, 2.3, 0.33), (0.8, 1.95, 0.33), (1.12, 1.1, 0.33), (1.12, -0.2, 0.33)], steel, 0.3)
+    body = [(math.copysign(abs(math.cos(a)) ** 0.5, math.cos(a)) * 2.05, -0.95 + math.copysign(abs(math.sin(a)) ** 0.5, math.sin(a)) * 1.6)
+            for a in [TAU * i / 96 for i in range(96)]]
+    prism(body, 1.3, mat(*GOLD), 0.4)
+    dark = mat('#6b3a14')
+    dot(0, -0.62, 0.46, 0.46, dark, -0.66)
+    plain(prism([(-0.2, -0.7), (0.2, -0.7), (0.34, -1.65), (-0.34, -1.65)], 0.1, dark, 0.03, -0.68))
+    shine(-1.35, 0.0, 0.16, 0.36, -0.62, 0.7)
+    place(everything(), tilt=0.08)
+    outline(everything())
+    front()
 
 
-def item_carrot():
-    o = mat('#ff9d2e', '#ff7409', rough=0.3, coat=0.6)
-    zs = [1.2, 1.05, 0.5, -0.4, -1.3, -2.1, -2.4]
-    tube([(0, 0, z) for z in zs], [0.45, 0.78, 0.86, 0.7, 0.45, 0.16, 0.03], o, seg=24)
-    for z, r in ((0.55, 0.86), (-0.1, 0.77), (-0.8, 0.6)):
-        tube([(math.cos(a) * r, math.sin(a) * r, z) for a in [math.pi + i * 0.12 for i in range(12)]], 0.045, mat('#e65a00'), seg=6)
-    for a in (-2.8, -2.2, -1.57, -0.9, -0.3):
-        frond((0, 0, 1.15), a, 1.9, m_leaf('#2f8f2d', '#8ed645', rib=None), rise=1.5 - 0.3 * abs(a + 1.57), droop=0.4)
+def plus():
+    prism(circle(2.72), 0.8, mat('#d98a35', '#f7c266'), 0.2, 0.5)
+    plain(prism(circle(2.25), 0.8, paint('#fffaea'), 0.05, 0.4))
+    a, b = 0.56, 1.62
+    cross = [(a, a), (a, b), (-a, b), (-a, a), (-b, a), (-b, -a), (-a, -a), (-a, -b), (a, -b), (a, -a), (b, -a), (b, a)]
+    pts = [Vector(p) for p in cross]
+    for _ in range(3):
+        pts = [p.lerp(pts[(i + 1) % len(pts)], t) for i, p in enumerate(pts) for t in (0.15, 0.85)]
+    prism([tuple(p) for p in pts], 0.8, mat('#4aa838', '#8ed645'), 0.22, -0.4)
+    outline(everything())
+    front()
 
 
-def item_strawberry():
-    berry(Vector((0, 0, 0)), 1.5)
-
-
-def item_corn():
-    cob(Vector((0, 0, -1.4)), (0.0, -0.05, 1), 1.5)
-
-
-def item_egg():
-    egg = mat('#f0d3ad', '#fffaf0', rough=0.35, coat=0.4)
-    prof = [(-math.cos(a) * 1.7 + 0.1, math.sin(a) * (1.32 + 0.18 * math.cos(a))) for a in [math.pi * i / 40 for i in range(41)]]
-    tube([(0, 0, z) for z, _ in prof], [max(r, 0.001) for _, r in prof], egg, seg=48)
-
-
-def item_wool():
-    light = mat('#e2c08a', '#fff1d2', rough=0.8)
-    deep = mat('#cfa668', '#f3dbb0', rough=0.8)
-    ball((0, 0, 0), 1.6, deep)
-    for k, (tx, ty) in enumerate(((0.3, 0.5), (1.2, -0.4), (-0.9, 0.2))):
-        ca, sa, cb, sb = math.cos(tx), math.sin(tx), math.cos(ty), math.sin(ty)
-        for off in (-0.7, -0.42, -0.14, 0.14, 0.42, 0.7):
-            r = math.sqrt(1.66 ** 2 - off * off)
-            pts = []
-            for i in range(41):
-                a = TAU * i / 40
-                x, y, z = math.cos(a) * r, math.sin(a) * r, off
-                y, z = y * ca - z * sa, y * sa + z * ca
-                x, z = x * cb + z * sb, -x * sb + z * cb
-                pts.append((x, y, z))
-            tube(pts, 0.13, light if k % 2 else deep, seg=8)
-    tube([(1.2, -0.6, -1.3), (1.9, -0.6, -1.55), (2.4, -0.6, -1.35)], 0.12, light, seg=8)
-
-
-def item_milk():
-    glass = mat('#e6eef6', '#ffffff', rough=0.12, coat=1)
-    zs = [(-1.9, 0.9), (-1.75, 1.05), (0.4, 1.05), (1.0, 0.62), (1.6, 0.58)]
-    tube([(0, 0, z) for z, _ in zs], [r for _, r in zs], glass, seg=32)
-    blue = mat('#1f7fd6', '#5fb6ff', rough=0.3, coat=0.6)
-    tube([(0, 0, 1.55), (0, 0, 2.15)], [0.76, 0.72], blue, seg=32)
-    tube([(0, 0, -1.05), (0, 0, -0.1)], 1.09, mat('#5fb6ff', '#a9dcff', rough=0.4), seg=32)
-
-
-ITEMS = {k[5:]: v for k, v in list(globals().items()) if k.startswith('item_')}
 ROUND = ((64, 64), (32, 32), (256, 256))
-
+ICON = ((60, 60), (30, 30), (240, 240))
 
 SPRITES = {
     'icon_coin': (coin, (48, 48), (24, 24), (192, 192)),
-    'icon_star': (star, (60, 60), (30, 30), (240, 240)),
+    'icon_star': (star, *ICON),
+    'icon_friends': (friends, *ICON),
+    'icon_basket': (basket, *ICON),
+    'icon_lock': (lock, *ICON),
+    'icon_plus': (plus, *ICON),
     'fx_sparkle': (sparkle, (40, 40), (20, 20), (160, 160)),
 }
-SPRITES.update({f'bubble_{k}': (lambda k=k: bubble(k), *ROUND) for k in ITEMS})
+SPRITES.update({f'bubble_{k}': (lambda k=k: bubble(k), *ROUND) for k in BUBBLES})

@@ -197,9 +197,14 @@ double growthProgress(Plot p, int serverNow) {
   return ((serverNow - p.plantedAt!) / total).clamp(0.0, 1.0);
 }
 
-/// Progress inside the current level, 0..1. Display only: the server owns XP and levels,
-/// and this mirrors its curve (level L spans 50*(L-1)^2 .. 50*L^2 XP).
+/// XP gathered inside the current level and how much the level takes. Display only: the server owns
+/// XP and levels, and this mirrors its curve (level L spans 50*(L-1)^2 .. 50*L^2 XP).
+({int have, int need}) levelXp(int xp, int level) {
+  final lo = 50 * (level - 1) * (level - 1);
+  return (have: xp - lo, need: 50 * level * level - lo);
+}
+
 double levelProgress(int xp, int level) {
-  final lo = 50 * (level - 1) * (level - 1), hi = 50 * level * level;
-  return ((xp - lo) / (hi - lo)).clamp(0.0, 1.0);
+  final l = levelXp(xp, level);
+  return (l.have / l.need).clamp(0.0, 1.0);
 }

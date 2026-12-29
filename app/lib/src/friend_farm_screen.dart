@@ -7,8 +7,10 @@ import 'api.dart';
 import 'farm_game.dart';
 import 'messages.dart';
 import 'models.dart';
+import 'palette.dart';
 import 'sprites.dart';
 import 'toast.dart';
+import 'widgets.dart';
 
 /// A neighbour's farm: tap a ripe plot to steal from it.
 class FriendFarmScreen extends StatefulWidget {
@@ -95,23 +97,27 @@ class _FriendFarmScreenState extends State<FriendFarmScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context);
+    final farm = _farm;
+    _game.insets = EdgeInsets.only(top: safe.top + 70, bottom: safe.bottom + 12);
     return Scaffold(
-      appBar: AppBar(title: Text('Ферма: ${widget.friend.name}')),
-      body: SafeArea(
-        child: _error != null
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_error!),
-                    const SizedBox(height: 12),
-                    FilledButton(onPressed: _load, child: const Text('Повторить')),
-                  ],
-                ),
-              )
-            : _farm == null
-                ? const Center(child: CircularProgressIndicator())
-                : ClipRect(child: GameWidget(game: _game)),
+      backgroundColor: Palette.meadow,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_error != null)
+            RetryPanel(text: _error!, onRetry: _load)
+          else if (farm == null)
+            const Center(child: CircularProgressIndicator())
+          else
+            GameWidget(game: _game),
+          Positioned(
+            left: 10,
+            right: 10,
+            top: safe.top + 6,
+            child: ScreenTitle('Ферма: ${widget.friend.name}', trailing: LevelStar(farm?.level ?? widget.friend.level, size: 44)),
+          ),
+        ],
       ),
     );
   }

@@ -4,7 +4,9 @@ import 'api.dart';
 import 'friend_farm_screen.dart';
 import 'messages.dart';
 import 'models.dart';
+import 'palette.dart';
 import 'toast.dart';
+import 'widgets.dart';
 
 class FriendsScreen extends StatefulWidget {
   final ApiClient api;
@@ -52,75 +54,73 @@ class _FriendsScreenState extends State<FriendsScreen> {
   Widget build(BuildContext context) {
     final friends = _friends;
     return Scaffold(
-      appBar: AppBar(title: const Text('Соседи')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _name,
-                      maxLength: 20,
-                      decoration: InputDecoration(labelText: 'Имя соседа', errorText: _error, counterText: ''),
-                      onSubmitted: (_) => _add(),
+      body: Meadow(
+        child: SafeArea(
+          child: Column(
+            children: [
+              const Padding(padding: EdgeInsets.fromLTRB(10, 6, 10, 12), child: ScreenTitle('Соседи')),
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                decoration: panel(),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _name,
+                        maxLength: 20,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: Palette.ink),
+                        decoration: InputDecoration(labelText: 'Имя соседа', errorText: _error, counterText: ''),
+                        onSubmitted: (_) => _add(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(onPressed: _busy ? null : _add, child: const Text('Добавить')),
-                ],
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: FilledButton(onPressed: _busy ? null : _add, child: const Text('Добавить')),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: friends == null
-                  ? Center(
-                      child: _error == null
-                          ? const CircularProgressIndicator()
-                          : FilledButton(
+              Expanded(
+                child: friends == null
+                    ? _error == null
+                        ? const Center(child: CircularProgressIndicator())
+                        : Center(
+                            child: FilledButton(
                               onPressed: () {
                                 setState(() => _error = null);
                                 _load();
                               },
                               child: const Text('Повторить'),
                             ),
-                    )
-                  : friends.isEmpty && _requests.isEmpty
-                      ? const Center(child: Text('Пока нет соседей. Отправьте заявку по имени.'))
-                      : ListView(
-                          children: [
-                            for (final r in _requests)
-                              _RequestCard(
-                                from: r,
-                                onAccept: _busy ? null : () => _answer(r, accept: true),
-                                onDecline: _busy ? null : () => _answer(r, accept: false),
-                              ),
-                            for (final f in friends)
-                              ListTile(
-                                leading: const Text('🧑‍🌾', style: TextStyle(fontSize: 28)),
-                                title: Text(f.name),
-                                subtitle: Text('Уровень ${f.level}'),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      icon: const Icon(Icons.person_remove_outlined),
-                                      tooltip: 'Удалить соседа',
-                                      onPressed: _busy ? null : () => _remove(f),
-                                    ),
-                                    const Icon(Icons.chevron_right),
-                                  ],
+                          )
+                    : friends.isEmpty && _requests.isEmpty
+                        ? const _NoFriends()
+                        : ListView(
+                            padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                            children: [
+                              for (final r in _requests)
+                                _RequestCard(
+                                  from: r,
+                                  onAccept: _busy ? null : () => _answer(r, accept: true),
+                                  onDecline: _busy ? null : () => _answer(r, accept: false),
                                 ),
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(builder: (_) => FriendFarmScreen(api: widget.api, friend: f)),
+                              for (final f in friends)
+                                _FriendCard(
+                                  friend: f,
+                                  onOpen: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => FriendFarmScreen(api: widget.api, friend: f)),
+                                  ),
+                                  onRemove: _busy ? null : () => _remove(f),
                                 ),
-                              ),
-                          ],
-                        ),
-            ),
-          ],
+                            ],
+                          ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -207,6 +207,99 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 }
 
+class _NoFriends extends StatelessWidget {
+  const _NoFriends();
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: SingleChildScrollView(
+          child: Container(
+            margin: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
+            decoration: panel(radius: 24),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SpriteThumb('icon_friends', size: 96),
+                SizedBox(height: 10),
+                Text('Пока нет соседей. Отправьте заявку по имени.', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+/// Portrait, name and a line below it: the same in a request and in the list.
+class _Person extends StatelessWidget {
+  final Friend friend;
+  final String details;
+  const _Person(this.friend, this.details);
+
+  static const _shirts = [Palette.red, Palette.leaf, Palette.goldShade, Palette.wood, Palette.sky];
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: _shirts[friend.id % _shirts.length], shape: BoxShape.circle, border: Border.all(color: Palette.ink, width: 2.5)),
+            child: ExcludeSemantics(
+              child: Text(
+                friend.name.characters.first.toUpperCase(),
+                textScaler: TextScaler.noScaling,
+                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 25, height: 1.1, color: Palette.white, shadows: outline(Palette.ink)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(friend.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 19, height: 1.2)),
+                Text(details, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: Palette.inkSoft)),
+              ],
+            ),
+          ),
+        ],
+      );
+}
+
+class _FriendCard extends StatelessWidget {
+  final Friend friend;
+  final VoidCallback onOpen;
+  final VoidCallback? onRemove;
+  const _FriendCard({required this.friend, required this.onOpen, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onOpen,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+            decoration: panel(),
+            child: Row(
+              children: [
+                Expanded(child: _Person(friend, 'Уровень ${friend.level}')),
+                IconButton(
+                  icon: const Icon(Icons.person_remove_rounded, color: Palette.inkSoft),
+                  tooltip: 'Удалить соседа',
+                  onPressed: onRemove,
+                ),
+                const Icon(Icons.chevron_right_rounded, size: 34, color: Palette.ink),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
 class _RequestCard extends StatelessWidget {
   final Friend from;
   final VoidCallback? onAccept;
@@ -215,29 +308,25 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8, right: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ListTile(
-              leading: const Text('🧑‍🌾', style: TextStyle(fontSize: 28)),
-              title: Text(from.name),
-              subtitle: Text('Хочет стать соседом. Уровень ${from.level}'),
-            ),
-            OverflowBar(
-              alignment: MainAxisAlignment.end,
-              overflowAlignment: OverflowBarAlignment.end,
-              spacing: 8,
-              children: [
-                TextButton(onPressed: onDecline, child: const Text('Отклонить')),
-                FilledButton(onPressed: onAccept, child: const Text('Принять')),
-              ],
-            ),
-          ],
-        ),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: panel(color: Palette.gold),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Person(from, 'Хочет стать соседом. Уровень ${from.level}'),
+          const SizedBox(height: 6),
+          OverflowBar(
+            alignment: MainAxisAlignment.end,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
+            children: [
+              TextButton(onPressed: onDecline, style: TextButton.styleFrom(foregroundColor: Palette.ink), child: const Text('Отклонить')),
+              FilledButton(onPressed: onAccept, child: const Text('Принять')),
+            ],
+          ),
+        ],
       ),
     );
   }

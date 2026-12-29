@@ -17,8 +17,8 @@ class Sprites {
     for (final c in cropIds) 'bubble_$c',
     'bubble_egg', 'bubble_wool', 'bubble_milk',
     'decor_tree', 'decor_pine', 'decor_bush', 'decor_flowers', 'decor_tuft', 'decor_barn', 'decor_hay',
-    'decor_pond', 'decor_windmill', 'decor_sails', 'decor_sunflowers', 'decor_stones', 'ground_grass',
-    'icon_coin', 'icon_star', 'fx_sparkle',
+    'decor_pond', 'decor_windmill', 'decor_sails', 'decor_sunflowers', 'decor_stones', 'decor_house', 'decor_fence', 'decor_crate',
+    'ground_grass', 'icon_coin', 'icon_star', 'icon_friends', 'icon_basket', 'icon_lock', 'icon_plus', 'fx_sparkle',
   ];
 
   final Map<String, ui.Image> _images;
