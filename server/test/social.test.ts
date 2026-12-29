@@ -252,19 +252,20 @@ test('a thief takes only crops they could plant; a refusal costs nothing and lea
   }
 });
 
-test('a newcomer gets next to nothing by stealing from a rich neighbour', () => {
+test('a newcomer gets next to nothing by watering and stealing at a rich neighbour', () => {
   const best = CROPS.map((crop) => {
     const s = setup();
     s.db.prepare('UPDATE users SET unlocked_plots = 24 WHERE id = ?').run(s.anna);
     s.setCoins(s.anna, 24 * crop.seedPrice);
     for (let i = 0; i < 24; i++) s.game.plant(s.anna, i, crop.id);
-    s.advance(crop.growSeconds);
+    s.advance(crop.growSeconds * 0.95);
+    for (let i = 0; i < 24; i++) s.game.water(s.boris, s.anna, i); // 20 of them paid, and all beds ripen
     for (let i = 0; i < 24; i++) try { s.game.steal(s.boris, s.anna, i); } catch (e) { assert.ok(status(403)(e)); }
-    const { coins, level } = s.game.farm(s.boris);
-    return [crop.id, coins - 200, level];
+    const { coins, xp, level } = s.game.farm(s.boris);
+    return [crop.id, coins - 200, xp, level];
   });
-  assert.deepEqual(best.slice(0, 2), [['radish', 24, 1], ['wheat', 96, 1]]);
-  for (const [id, coins, level] of best.slice(2)) assert.deepEqual([coins, level], [0, 1], String(id));
+  assert.deepEqual(best.slice(0, 2), [['radish', 24, 44, 1], ['wheat', 96, 44, 1]]);
+  for (const [id, ...got] of best.slice(2)) assert.deepEqual(got, [0, 20, 1], String(id));
 });
 
 // --- watering
@@ -335,14 +336,21 @@ test('a new planting starts dry', () => {
   assert.equal(game.water(boris, anna, 0).xp, 1);
 });
 
-test('a helper earns a tenth of the crop xp, at least 1', () => {
+test('a helper earns a tenth of the crop xp, at least 1, and only 1 for a crop they could not plant', () => {
   for (const crop of CROPS) {
-    const { game, anna, boris, setCoins } = setup();
+    const { game, anna, boris, setCoins, setXp, player, befriend } = setup();
+    const needed = crop.unlockLevel === 1 ? 0 : xpForLevel(crop.unlockLevel - 1);
+    setXp(boris, needed); // just reached the level
     setCoins(anna, crop.seedPrice);
     game.plant(anna, 0, crop.id);
     const xp = Math.max(1, Math.floor(crop.xp / 10));
     assert.equal(game.water(boris, anna, 0).xp, xp, crop.id);
-    assert.equal(game.farm(boris).xp, xp);
+    assert.equal(game.farm(boris).xp, needed + xp);
+    if (needed) {
+      const vera = player('Вера', needed - 1);
+      befriend(vera, anna);
+      assert.equal(game.water(vera, anna, 0).xp, 1, crop.id);
+    }
     assert.ok(xp < crop.xp, `${crop.id}: helping pays less than growing it yourself`);
   }
 });
@@ -352,6 +360,7 @@ test('20 rewarded waterings in any 24 hours, whatever happens to the journal or 
   const { game, db, anna, boris } = s;
   db.prepare('UPDATE users SET unlocked_plots = 24 WHERE id = ?').run(anna);
   s.setCoins(anna, 100000);
+  s.setXp(boris, 5000);
   for (let i = 0; i < 24; i++) game.plant(anna, i, 'watermelon');
   for (let i = 0; i < 20; i++) assert.equal(game.water(boris, anna, i).xp, 60);
   s.clearJournal();
@@ -359,7 +368,7 @@ test('20 rewarded waterings in any 24 hours, whatever happens to the journal or 
   s.befriend(boris, anna);
   assert.equal(game.water(boris, anna, 20).xp, 0); // allowed, unpaid
   assert.equal(game.friendFarm(boris, anna).plots[20].waterings, 1);
-  assert.equal(game.farm(boris).xp, 1200);
+  assert.equal(game.farm(boris).xp, 6200);
   s.advance(HOUR);
   game.sendPhrase(boris, anna, 'hello'); // writes to the same table, must not clear the count
   s.advance(12 * HOUR);

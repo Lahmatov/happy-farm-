@@ -294,7 +294,10 @@ export class Game {
       this.db.prepare('INSERT INTO waterings VALUES (?, ?, ?, ?)').run(ownerId, idx, p.planted_at, helperId);
       let xp = 0;
       if (this.countRecent(helperId, 'water_xp', DAY) < WATER_XP_PER_DAY) {
-        xp = Math.max(1, Math.floor(CROP_BY_ID.get(p.crop_id)!.xp / 10));
+        const crop = CROP_BY_ID.get(p.crop_id)!;
+        // Any crop may be watered, but one the helper could not plant pays the minimum, as with stealing.
+        const known = levelForXp(this.user(helperId).xp) >= crop.unlockLevel;
+        xp = known ? Math.max(1, Math.floor(crop.xp / 10)) : 1;
         this.db.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').run(xp, helperId);
         this.addRecent(helperId, 'water_xp', ownerId);
       }
