@@ -53,6 +53,14 @@ class _FriendsScreenState extends State<FriendsScreen> {
   @override
   Widget build(BuildContext context) {
     final friends = _friends;
+    final field = TextField(
+      controller: _name,
+      maxLength: 20,
+      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: Palette.ink),
+      decoration: InputDecoration(labelText: 'Имя соседа', errorText: _error, counterText: ''),
+      onSubmitted: (_) => _add(),
+    );
+    final button = FilledButton(onPressed: _busy ? null : _add, child: const Text('Добавить'));
     return Scaffold(
       body: Meadow(
         child: SafeArea(
@@ -63,25 +71,17 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 margin: const EdgeInsets.symmetric(horizontal: 12),
                 padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
                 decoration: panel(),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _name,
-                        maxLength: 20,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: Palette.ink),
-                        decoration: InputDecoration(labelText: 'Имя соседа', errorText: _error, counterText: ''),
-                        onSubmitted: (_) => _add(),
+                // One row has no room for the name when the system text is large.
+                child: MediaQuery.textScalerOf(context).scale(10) > 13
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [field, const SizedBox(height: 8), button])
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: field),
+                          const SizedBox(width: 8),
+                          Padding(padding: const EdgeInsets.only(top: 4), child: button),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: FilledButton(onPressed: _busy ? null : _add, child: const Text('Добавить')),
-                    ),
-                  ],
-                ),
               ),
               Expanded(
                 child: friends == null

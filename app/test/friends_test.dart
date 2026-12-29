@@ -9,6 +9,7 @@ import 'package:happy_farm/src/friend_farm_screen.dart';
 import 'package:happy_farm/src/friends_screen.dart';
 import 'package:happy_farm/src/messages.dart';
 import 'package:happy_farm/src/models.dart';
+import 'package:happy_farm/src/widgets.dart';
 import 'helpers.dart';
 
 Map<String, dynamic> farmJson({bool ripe = false, int coins = 200}) => {
@@ -167,6 +168,19 @@ void main() {
     await pumpFrames(tester);
     expect(find.text('Удалить соседа?'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('at the largest text the name field has a line of its own', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpWidget(MaterialApp(theme: farmTheme(), home: FriendsScreen(api: FakeFriends(friends: ['Boris']).api)));
+    await pumpFrames(tester);
+    expect(tester.takeException(), isNull); // no overflow
+    expect(tester.getSize(find.byType(TextField)).width, greaterThan(250));
+    expect(tester.getTopLeft(find.widgetWithText(FilledButton, 'Добавить')).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byType(TextField)).dy));
   });
 
   testWidgets('removing a neighbour asks first, and only then removes', (tester) async {

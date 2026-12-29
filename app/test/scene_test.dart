@@ -250,6 +250,28 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(taps, [6]);
+
+      final visits = <int>[];
+      final neighbour = FarmGame(onPlotTap: visits.add); // no onAnimalTap: a neighbour's farm
+      await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: GameWidget(key: UniqueKey(), game: neighbour)));
+      await tester.pump(const Duration(milliseconds: 50));
+      neighbour.setFarm(Farm.fromJson(richFarm()), 1000);
+      await tester.pump(const Duration(milliseconds: 50));
+      for (final i in [0, 6]) {
+        await tester.tapAt(neighbour.plotCenter(i));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(visits, [0]);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a long drag stops at the edge of the world', (tester) async {
+      await start(tester);
+      for (var i = 0; i < 6; i++) {
+        await tester.dragFrom(phones[1].center(Offset.zero), const Offset(180, 400));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(worldBounds.inflate(0.01).expandToInclude(game.sceneOnScreen), worldBounds.inflate(0.01));
       await tester.pumpWidget(const SizedBox());
     });
   });

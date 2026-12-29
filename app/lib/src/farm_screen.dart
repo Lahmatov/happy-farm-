@@ -194,7 +194,9 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
     _infoTimer?.cancel();
     if (tile == null && _info == null) return;
     setState(() => _info = tile);
-    if (tile != null) _infoTimer = Timer(const Duration(seconds: 4), () => _showInfo(null));
+    if (tile == null) return;
+    _game.stopCamera(); // the card stays put, so its tile must too
+    _infoTimer = Timer(const Duration(seconds: 4), () => _showInfo(null));
   }
 
   /// Centres of everything that can be collected right now.

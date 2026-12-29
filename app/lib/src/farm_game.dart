@@ -175,6 +175,12 @@ class FarmGame extends FlameGame with ScaleDetector {
     _target = clampCenter(scene, zoom, _screen);
   }
 
+  /// Ends a flight or glide where the camera is now.
+  void stopCamera() {
+    _target = null;
+    _speed = Offset.zero;
+  }
+
   @override
   void onGameResize(Vector2 size) {
     super.onGameResize(size);
@@ -199,8 +205,7 @@ class FarmGame extends FlameGame with ScaleDetector {
   @override
   void handleScaleStart(ScaleStartDetails details) {
     _touched = true;
-    _target = null;
-    _speed = Offset.zero;
+    stopCamera();
     _grabbed = _toScene(details.localFocalPoint);
     _grabbedZoom = zoom;
     onCameraMoved?.call();

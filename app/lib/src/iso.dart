@@ -82,12 +82,12 @@ final _farmstead = <DecorSpot>[
   _spot('decor_house', 122, -30),
   _spot('decor_tree', -196, -128, 0.9),
   _spot('decor_pine', 66, -152, 0.85),
-  _spot('decor_sunflowers', 284, 24, 0.9),
+  _spot('decor_sunflowers', 366, 24, 0.9),
   _spot('decor_bush', -262, 60, 0.9),
   // A fence sprite is one tile edge long and runs along a column of cells.
-  for (final row in const [0.0, 1.0, 2.0]) _spot('decor_fence', cellCenter(4.45, row).dx, cellCenter(4.45, row).dy),
-  _spot('decor_pond', -160, 352),
-  _spot('decor_hay', 272, 252),
+  for (final row in const [-0.85, 0.15]) _spot('decor_fence', cellCenter(4.5, row).dx, cellCenter(4.5, row).dy),
+  _spot('decor_pond', -176, 352),
+  _spot('decor_hay', 382, 252),
   _spot('decor_stones', -250, 300),
 ];
 
@@ -103,7 +103,7 @@ const _groves = [
   (-370.0, 120.0, 'decor_tree', 5),
   (390.0, 90.0, 'decor_pine', 5),
   (-370.0, 430.0, 'decor_pine', 6),
-  (390.0, 400.0, 'decor_tree', 5),
+  (425.0, 400.0, 'decor_tree', 5),
   (330.0, 740.0, 'decor_tree', 6),
   (-280.0, 690.0, 'decor_tree', 6),
   (30.0, 790.0, 'decor_pine', 6),
@@ -118,7 +118,6 @@ final Map<int, DecorSpot> wildPlots = {
   for (final (i, sprite, k) in const [
     (8, 'decor_flowers', 1.0),
     (9, 'decor_tuft', 1.0),
-    (10, 'decor_bush', 0.9),
     (11, 'decor_flowers', 0.8),
     (15, 'decor_tuft', 1.2),
     (16, 'decor_tuft', 1.0),
@@ -127,7 +126,8 @@ final Map<int, DecorSpot> wildPlots = {
     (22, 'decor_bush', 0.8),
   ])
     i: _spot(sprite, plotScene(i).dx, plotScene(i).dy + 6, k),
-  12: _spot('decor_crate', -36, 374), // beside the pond until the second field opens
+  10: _spot('decor_bush', 142, 158, 0.9), // clear of the price of plot 6
+  12: _spot('decor_crate', -62, 358, 0.8), // beside the pond until the second field opens
 };
 
 final List<Offset> tileCenters = [

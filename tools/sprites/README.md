@@ -16,7 +16,7 @@ node tools/sprites/check-art.mjs app/assets/sprites        # names, sizes, trans
 Then look at the game itself: `SCREENSHOT_DIR=/some/dir flutter test test/scene_test.dart` (in `app/`)
 writes the farm, the shop and the login screen.
 
-- `kit.py`: camera, light, cartoon material and ink lines. `shapes.py`: palette and shared shapes.
+- `kit.py`: camera, light, cartoon material and ink lines. `shapes.py`: the tile canvas and the leaf material.
 - `ground.py`, `crops.py`, `animals.py`, `scenery.py`, `icons.py`: the sprites, each with its own
   `SPRITES` table; `models.py` joins them.
 - The look is defined in `docs/ART_BIBLE.md`. Read it before changing a sprite.
@@ -30,7 +30,7 @@ writes the farm, the shop and the login screen.
   `_decorSizes` in `app/lib/src/iso.dart`: change both.
 - Rendered at 4x, light from the upper left, shadows to the right.
 - Crops have four stages: `crop_<id>_0..2` while growing and `_3` when ripe; `bubble_<id>` is the
-  harvest icon, also used in the seed shop.
+  harvest bubble over the field, `item_<id>` the same goods without a bubble, for the shop and the time card.
 - `decor_sails` is separate from `decor_windmill` because the game turns it.
 - `decor_cow` and `decor_chicken` are the pen animals with a full shadow, for the login screen.
 - `ground_grass` is a seamless texture and has no transparency.

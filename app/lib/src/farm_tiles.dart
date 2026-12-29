@@ -242,8 +242,9 @@ class AnimalComponent extends IsoTile {
   @override
   Rect? get body => animal == null ? null : const Rect.fromLTRB(26, 26, 100, 92);
 
+  /// Beside the raised tail of the hen, above the others.
   @override
-  Rect get bubble => Rect.fromCenter(center: const Offset(100, 18), width: 43, height: 43);
+  Rect get bubble => Rect.fromCenter(center: animal?.kind == 'chicken' ? const Offset(124, 30) : const Offset(100, 18), width: 43, height: 43);
 
   @override
   bool get hasBubble => animalStageOf(animal, serverNow) == AnimalStage.ready;

@@ -284,6 +284,27 @@ void robustnessTests() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('opening a time card stops the camera, so its tail stays on the bed', (tester) async {
+    final f = farm(ripe: true);
+    (f['plots'] as List)[1] = {...plotJson(1), 'cropId': 'radish', 'plantedAt': 970, 'readyAt': 1090};
+    final api = ApiClient(baseUrl: 'http://x', client: MockClient((req) async => json([])));
+    await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
+    await frames(tester);
+    final start = plotTap(tester, 1);
+    await tester.tap(find.text('Готово'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 50));
+    final bed = plotTap(tester, 1);
+    expect((bed - start).distance, greaterThan(5)); // in flight
+    await tester.tapAt(bed);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(TileInfo), findsOneWidget);
+    final stopped = plotTap(tester, 1);
+    await frames(tester);
+    expect(plotTap(tester, 1), stopped);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the ready button counts what is ready and flies to it', (tester) async {
     tester.view
       ..physicalSize = const Size(393, 852)
