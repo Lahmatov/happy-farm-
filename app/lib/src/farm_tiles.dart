@@ -83,38 +83,38 @@ abstract class IsoTile extends PositionComponent with TapCallbacks {
   @override
   bool containsLocalPoint(Vector2 p) {
     if (!tappable) return false;
-    if (hasBubble && (p.toOffset() - bubbleCenter).distance <= _bubbleSize / 2) return true;
+    if (hasBubble && (p.toOffset() - bubble.center).distance <= bubble.width / 2) return true;
     if (body?.contains(p.toOffset()) ?? false) return true;
     return (p.x - anchorX).abs() / (tileHalfW * tapGrow) + (p.y - anchorY).abs() / (tileHalfH * tapGrow) <= 1;
   }
 
-  /// Where the harvest bubble hovers. Tapping it is tapping this tile, although it covers a part of
-  /// the tile behind.
-  static const bubbleCenter = Offset(97, 32);
-  static const _bubbleSize = 54.0;
+  /// Where the bubble hovers, in canvas units. Tapping it is tapping this tile.
+  Rect get bubble;
 
-  static final _glow = Paint()
-    ..shader = ui.Gradient.radial(Offset.zero, 1, [Palette.gold.withValues(alpha: 0.35), Palette.gold.withValues(alpha: 0.6), Palette.gold.withValues(alpha: 0)], const [0, 0.55, 1]);
+  static Paint _light(Color c, double inner, double outer) => Paint()
+    ..shader = ui.Gradient.radial(Offset.zero, 1, [c.withValues(alpha: inner), c.withValues(alpha: outer), c.withValues(alpha: 0)], const [0, 0.55, 1]);
+  static final _readyLight = _light(Palette.gold, 0.35, 0.6);
+  static final _chosenLight = _light(Palette.cream, 0.6, 0.95);
 
-  /// Ready to collect: warm light on the ground, slowly breathing.
-  void drawGlow(ui.Canvas canvas, double phase) {
-    final r = 70 + 5 * math.sin(time * 3 + phase);
+  /// Light on the ground, slowly breathing: golden when ready, white under the chosen tile.
+  void drawGlow(ui.Canvas canvas, double phase, {bool chosen = false}) {
+    final r = (chosen ? 82 : 70) + 5 * math.sin(time * 3 + phase);
     canvas
       ..save()
       ..translate(anchorX, anchorY)
       ..scale(r, r / 2)
-      ..drawCircle(Offset.zero, 1, _glow)
+      ..drawCircle(Offset.zero, 1, chosen ? _chosenLight : _readyLight)
       ..restore();
   }
 
-  /// A bubble at the upper right that jumps like a ball: squashed when it lands.
+  /// A bubble that jumps like a ball: squashed when it lands.
   void drawBubble(ui.Canvas canvas, ui.Image image, double phase) {
     final h = math.sin(time * 2.6 + phase).abs();
     final squash = 1 - 0.10 * (1 - math.min(1, h * 3));
     drawSprite(
       canvas,
       image,
-      Rect.fromCenter(center: bubbleCenter.translate(0, 3 - 7 * h), width: _bubbleSize * (2 - squash), height: _bubbleSize * squash),
+      Rect.fromCenter(center: bubble.center.translate(0, 2 - 5 * h), width: bubble.width * (2 - squash), height: bubble.height * squash),
     );
   }
 }
@@ -134,12 +134,21 @@ class PlotComponent extends IsoTile {
   @override
   bool get tappable => plot.unlocked || isNext;
 
-  /// The sign with the lock.
+  /// The sign with the lock, down to the price.
   @override
-  Rect? get body => isNext ? const Rect.fromLTRB(32, 34, 96, 88) : null;
+  Rect? get body => isNext ? const Rect.fromLTRB(34, 36, 106, 130) : null;
+
+  bool get isRipe => stageOf(plot, serverNow) == PlotStage.ripe;
+
+  /// Neighbouring beds with the same ripe crop share one bubble; [FarmGame] picks the bed.
+  bool leadsGroup = false;
 
   @override
-  bool get hasBubble => stageOf(plot, serverNow) == PlotStage.ripe;
+  bool get hasBubble => isRipe && leadsGroup;
+
+  /// Small, on the top leaves of its own crop, so that it hides nothing of the bed behind.
+  @override
+  Rect get bubble => Rect.fromCenter(center: const Offset(anchorX, 41), width: 35, height: 35);
 
   @override
   void act() => owner.onPlotTap(plot.index);
@@ -149,6 +158,7 @@ class PlotComponent extends IsoTile {
     final sp = owner.sprites;
     if (sp == null) return;
     final stage = stageOf(plot, serverNow);
+    if (owner.chosen == this) drawGlow(canvas, 0, chosen: true);
     drawSprite(
       canvas,
       sp[switch (stage) {
@@ -156,7 +166,8 @@ class PlotComponent extends IsoTile {
         PlotStage.empty => 'soil_dry',
         _ => 'soil_wet',
       }],
-      _canvasRect,
+      // The plot for sale stands a little apart, so that its sign clears the crop next to it.
+      isNext ? const Rect.fromLTWH(14, 17, spriteCanvas * 0.88, spriteCanvas * 0.88) : _canvasRect,
     );
     if (stage == PlotStage.empty && owner.isOwn) {
       final s = 27 + 1.5 * math.sin(time * 2.4 + plot.index);
@@ -187,7 +198,7 @@ class PlotComponent extends IsoTile {
     if (hasBubble && Sprites.cropIds.contains(plot.cropId)) drawBubble(canvas, sp['bubble_${plot.cropId}'], plot.index.toDouble());
   }
 
-  /// Price tag on the plot for sale.
+  /// Price tag on the front rope of the plot for sale.
   void _drawPrice(ui.Canvas canvas, ui.Image coin) {
     var text = _priceText;
     if (text == null || text.plainText != '$price') {
@@ -197,7 +208,7 @@ class PlotComponent extends IsoTile {
         textDirection: TextDirection.ltr,
       )..layout();
     }
-    final box = Rect.fromCenter(center: _anchor.translate(0, 1), width: text.width + 36, height: 24);
+    final box = Rect.fromCenter(center: _anchor.translate(6, 28), width: text.width + 36, height: 24);
     final pill = RRect.fromRectAndRadius(box, const Radius.circular(12));
     canvas
       ..drawRRect(pill.shift(const Offset(0, 2)), _fill..color = Palette.ink)
@@ -232,6 +243,9 @@ class AnimalComponent extends IsoTile {
   Rect? get body => animal == null ? null : const Rect.fromLTRB(26, 26, 100, 92);
 
   @override
+  Rect get bubble => Rect.fromCenter(center: const Offset(100, 18), width: 43, height: 43);
+
+  @override
   bool get hasBubble => animalStageOf(animal, serverNow) == AnimalStage.ready;
 
   @override
@@ -241,6 +255,7 @@ class AnimalComponent extends IsoTile {
   void render(ui.Canvas canvas) {
     final sp = owner.sprites;
     if (sp == null) return;
+    if (owner.chosen == this) drawGlow(canvas, 0, chosen: true);
     drawSprite(canvas, sp['pen'], _canvasRect);
     final a = animal;
     if (a == null) {
@@ -301,6 +316,7 @@ class MarksComponent extends Component {
     final sp = owner.sprites;
     if (sp == null) return;
     for (final tile in owner.tiles) {
+      if (owner.isUnderCard(tile)) continue;
       canvas
         ..save()
         ..translate(tile.position.x, tile.position.y);

@@ -225,7 +225,8 @@ void main() {
     await tester.tapAt(plotTap(tester, 1));
     await pumpFrames(tester);
     expect(stolen, isEmpty);
-    expect(find.text('Красть можно только созревший урожай'), findsOneWidget);
+    expect(find.text('Здесь ещё не созрело'), findsOneWidget);
+    expect(tester.getSize(find.text('Здесь ещё не созрело')).height, lessThan(30)); // one line
 
     // Plot 0 is ripe: steal. A double tap still steals once.
     await tester.tapAt(plotTap(tester, 0));

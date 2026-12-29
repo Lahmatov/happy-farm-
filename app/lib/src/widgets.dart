@@ -102,7 +102,7 @@ class TileThumb extends StatelessWidget {
             maxWidth: double.infinity,
             maxHeight: double.infinity,
             alignment: const Alignment(0, -0.1),
-            child: SpriteThumb(name, size: size * 1.3),
+            child: SpriteThumb(name, size: size * 1.16),
           ),
         ),
       );
@@ -427,44 +427,87 @@ class RetryPanel extends StatelessWidget {
       );
 }
 
-/// Small panel beside a tile: what is there, how long it still takes.
+/// Speech card that points at a tile: what is there, how long it still takes.
 class TileInfo extends StatelessWidget {
-  static const width = 236.0;
+  static const width = 226.0;
+  static const height = 92.0; // at the usual text size, tail included
+  static const _tailHeight = 13.0;
   final String sprite;
   final String title;
   final String text;
   final double progress;
-  const TileInfo({super.key, required this.sprite, required this.title, required this.text, required this.progress});
+
+  /// Where the tail is, from the left edge.
+  final double tail;
+
+  /// The card hangs below its tile and the tail points up.
+  final bool below;
+  const TileInfo({super.key, required this.sprite, required this.title, required this.text, required this.progress, required this.tail, this.below = false});
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.3,
-          child: Container(
-            width: width,
-            padding: const EdgeInsets.fromLTRB(6, 6, 12, 9),
-            decoration: panel(),
-            child: Row(
-              children: [
-                SpriteThumb(sprite, size: 46),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _heavy.copyWith(fontSize: 17, height: 1.2)),
-                      FittedBox(child: Text(text, style: _heavy.copyWith(fontWeight: FontWeight.w700, fontSize: 15, height: 1.2))),
-                      const SizedBox(height: 5),
-                      ProgressPill(progress),
-                    ],
+          child: CustomPaint(
+            foregroundPainter: _Tail(tail, below),
+            child: Container(
+              width: width,
+              margin: EdgeInsets.only(top: below ? _tailHeight : 0, bottom: below ? 3 : _tailHeight),
+              padding: const EdgeInsets.fromLTRB(8, 7, 12, 10),
+              decoration: panel(),
+              child: Row(
+                children: [
+                  SpriteThumb(sprite, size: 44),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _heavy.copyWith(fontSize: 17, height: 1.2)),
+                        FittedBox(child: Text(text, style: _heavy.copyWith(fontWeight: FontWeight.w700, fontSize: 15, height: 1.2))),
+                        const SizedBox(height: 4),
+                        ProgressPill(progress),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       );
+}
+
+class _Tail extends CustomPainter {
+  final double x;
+  final bool below;
+  const _Tail(this.x, this.below);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const h = TileInfo._tailHeight;
+    final at = x.clamp(28.0, size.width - 28);
+    // From the inner side of the panel's contour to the tip.
+    final (base, tip) = below ? (h + 2.5, 1.0) : (size.height - h - 2.5, size.height - 1);
+    final tail = Path()
+      ..moveTo(at - 12, base)
+      ..lineTo(at, tip)
+      ..lineTo(at + 12, base);
+    canvas
+      ..drawPath(tail, Paint()..color = Palette.cream)
+      ..drawPath(
+        tail,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..strokeJoin = StrokeJoin.round
+          ..color = Palette.ink,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_Tail old) => old.x != x || old.below != below;
 }
 
 /// A shop card: picture, name, what it brings, and the price on a button.
@@ -516,7 +559,7 @@ class ShopTile extends StatelessWidget {
                   height: 66,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: locked ? Palette.grey : Palette.meadow, borderRadius: BorderRadius.circular(14)),
-                  child: Opacity(opacity: locked ? 0.45 : 1, child: sprite.startsWith('animal_') ? TileThumb(sprite, size: 66) : SpriteThumb(sprite, size: 62)),
+                  child: Opacity(opacity: locked ? 0.45 : 1, child: sprite.startsWith('animal_') ? TileThumb(sprite, size: 66) : SpriteThumb(sprite, size: 56)),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -532,7 +575,7 @@ class ShopTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 10),
                 if (locked) const SpriteThumb('icon_lock', size: 40) else _PriceTag(price, enabled: enabled),
               ],
             ),

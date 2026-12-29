@@ -80,7 +80,7 @@ class _FriendFarmScreenState extends State<FriendFarmScreen> {
     final farm = _farm;
     if (farm == null || _stealing.contains(index)) return; // a double tap steals once
     if (stageOf(farm.plots[index], _serverNow) != PlotStage.ripe) {
-      _toast('Красть можно только созревший урожай');
+      _toast('Здесь ещё не созрело');
       return;
     }
     _stealing.add(index);

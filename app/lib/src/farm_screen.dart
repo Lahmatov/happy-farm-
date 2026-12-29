@@ -238,7 +238,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
         return showShop<Crop>(context, 'Что посадим?', _farm.coins, (c) => [
               for (final crop in _crops)
                 ShopTile(
-                  sprite: 'bubble_${crop.id}',
+                  sprite: 'item_${crop.id}',
                   title: crop.name,
                   seconds: crop.growSeconds,
                   income: crop.yieldCount * crop.sellPrice,
@@ -261,7 +261,12 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
         title: const Text('Купить грядку?', textAlign: TextAlign.center),
         content: Column(
           children: [
-            const ClipRect(child: Align(alignment: Alignment.bottomCenter, heightFactor: 0.62, child: SpriteThumb('soil_dry', size: 180))),
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: Palette.meadow, borderRadius: BorderRadius.circular(18), border: Border.all(color: Palette.ink, width: 2.5)),
+              child: const Align(alignment: Alignment.bottomCenter, heightFactor: 0.62, widthFactor: 1, child: SpriteThumb('soil_dry', size: 176)),
+            ),
             Text(enough ? 'Новая грядка стоит $price монет.' : 'Новая грядка стоит $price монет. Не хватает ${price - _farm.coins}.', textAlign: TextAlign.center),
           ],
         ),
@@ -275,40 +280,50 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
     if (ok == true) _apply(await widget.api.unlockPlot());
   }
 
-  /// The panel of the tapped tile, above it or, near the top of the screen, below it.
-  Widget? _infoPanel(Size screen, double top) {
+  /// The card of the tapped tile, right above it or, near the top of the screen, below it.
+  Widget? _infoCard(Size screen, double top) {
     final info = _info;
-    if (info == null) return null;
-    final TileInfo panel;
+    final card = info == null ? null : _infoText(info);
+    if (info == null || card == null) {
+      _game.hideCard();
+      return null;
+    }
+    final at = info.pen ? _game.penCenter(info.index) : _game.plotCenter(info.index);
+    final above = at.dy - (info.pen ? 58 : 44) * _game.zoom, below = at.dy + 26 * _game.zoom;
+    final up = above - TileInfo.height > top;
+    final left = (at.dx - TileInfo.width / 2).clamp(8.0, screen.width - TileInfo.width - 8);
+    _game.showCard(
+      plot: info.pen ? null : info.index,
+      pen: info.pen ? info.index : null,
+      card: Rect.fromLTWH(left, up ? above - TileInfo.height : below, TileInfo.width, TileInfo.height),
+    );
+    return Positioned(
+      left: left,
+      top: up ? null : below,
+      bottom: up ? screen.height - above : null,
+      child: TileInfo(sprite: card.sprite, title: card.title, text: card.text, progress: card.progress, tail: at.dx - left, below: !up),
+    );
+  }
+
+  /// What the card says; null once the tile is no longer growing.
+  ({String sprite, String title, String text, double progress})? _infoText(({bool pen, int index}) info) {
     if (info.pen) {
       final a = animalAt(_farm, info.index);
-      if (animalStageOf(a, _serverNow) != AnimalStage.producing) return null;
-      final kind = _animalKinds.where((k) => k.id == a!.kind).firstOrNull;
-      panel = TileInfo(
-        sprite: Sprites.productBubble(a!.kind),
-        title: kind?.name ?? 'Загон',
+      if (a == null || animalStageOf(a, _serverNow) != AnimalStage.producing) return null;
+      return (
+        sprite: Sprites.productItem(a.kind),
+        title: _animalKinds.where((k) => k.id == a.kind).firstOrNull?.name ?? 'Загон',
         text: 'Будет готово через ${formatDuration(a.readyAt - _serverNow)}',
         progress: animalProgress(a, _serverNow),
       );
-    } else {
-      final p = _farm.plots[info.index];
-      if (stageOf(p, _serverNow) != PlotStage.growing) return null;
-      final crop = _crops.where((c) => c.id == p.cropId).firstOrNull;
-      panel = TileInfo(
-        sprite: 'bubble_${p.cropId}',
-        title: crop?.name ?? 'Грядка',
-        text: p.readyAt == null ? 'Растёт' : 'Созреет через ${formatDuration(p.readyAt! - _serverNow)}',
-        progress: growthProgress(p, _serverNow),
-      );
     }
-    final at = info.pen ? _game.penCenter(info.index) : _game.plotCenter(info.index);
-    final above = at.dy - 64 * _game.zoom, below = at.dy + 34 * _game.zoom;
-    final fits = above - 100 > top;
-    return Positioned(
-      left: (at.dx - TileInfo.width / 2).clamp(8.0, screen.width - TileInfo.width - 8),
-      top: fits ? null : below,
-      bottom: fits ? screen.height - above : null,
-      child: panel,
+    final p = _farm.plots[info.index];
+    if (stageOf(p, _serverNow) != PlotStage.growing) return null;
+    return (
+      sprite: 'item_${p.cropId}',
+      title: _crops.where((c) => c.id == p.cropId).firstOrNull?.name ?? 'Грядка',
+      text: p.readyAt == null ? 'Растёт' : 'Созреет через ${formatDuration(p.readyAt! - _serverNow)}',
+      progress: growthProgress(p, _serverNow),
     );
   }
 
@@ -326,7 +341,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
         fit: StackFit.expand,
         children: [
           GameWidget(game: _game),
-          ?_infoPanel(screen, top),
+          ?_infoCard(screen, top),
           Positioned(left: 10, right: 10, top: safe.top + 4, child: Hud(farm: _farm)),
           Positioned(
             left: 14,

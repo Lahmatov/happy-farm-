@@ -288,7 +288,7 @@ class _FriendCard extends StatelessWidget {
               children: [
                 Expanded(child: _Person(friend, 'Уровень ${friend.level}')),
                 IconButton(
-                  icon: const Icon(Icons.person_remove_rounded, color: Palette.inkSoft),
+                  icon: const SpriteThumb('icon_unfriend', size: 32),
                   tooltip: 'Удалить соседа',
                   onPressed: onRemove,
                 ),

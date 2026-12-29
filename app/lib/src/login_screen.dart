@@ -63,6 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
               gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Palette.sky, Palette.skyLight, Palette.skyLight], stops: [0, 0.45, 1]),
             ),
           ),
+          const CustomPaint(painter: _Clouds()),
           const ClipPath(
             clipper: _Hill(),
             child: DecoratedBox(
@@ -76,7 +77,8 @@ class _LoginScreenState extends State<LoginScreen> {
           const Positioned(left: -34, bottom: -6, child: SpriteThumb('decor_bush', size: 190)),
           const Positioned(right: -52, bottom: -22, child: SpriteThumb('decor_flowers', size: 190)),
           SafeArea(
-            child: Center(
+            child: Align(
+              alignment: const Alignment(0, -0.3),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: ConstrainedBox(
@@ -137,6 +139,33 @@ class _Welcome extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// Flat two-tone clouds, clear of the title.
+class _Clouds extends CustomPainter {
+  const _Clouds();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final (x, y, k) in const [(0.17, 0.075, 1.0), (0.80, 0.115, 1.3), (0.10, 0.30, 0.8), (0.93, 0.33, 0.7)]) {
+      for (final (color, shift) in const [(Color(0xFFCDEBFA), 5.0), (Palette.white, 0.0)]) {
+        final puffs = Path();
+        for (final (px, py, r) in const [(-34.0, 4.0, 15.0), (-14.0, -6.0, 21.0), (12.0, -3.0, 18.0), (32.0, 5.0, 13.0)]) {
+          puffs.addOval(Rect.fromCircle(center: Offset(px, py), radius: r));
+        }
+        puffs.addRRect(RRect.fromLTRBR(-48, 2, 45, 19, const Radius.circular(9)));
+        canvas
+          ..save()
+          ..translate(size.width * x, size.height * y + shift * k)
+          ..scale(k)
+          ..drawPath(puffs, Paint()..color = color)
+          ..restore();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Clouds old) => false;
 }
 
 /// The meadow on the horizon: everything below a gentle curve.

@@ -261,8 +261,8 @@ void robustnessTests() {
     );
     await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
     await frames(tester);
-    // The bubble centre is 33 right and 56 above the tile centre, in sprite units.
-    await tester.tapAt(plotTap(tester, 4) + const Offset(33, -56) * gameOf(tester).zoom);
+    // The bubble centre is 47 above the tile centre, in sprite units.
+    await tester.tapAt(plotTap(tester, 4) + const Offset(0, -47) * gameOf(tester).zoom);
     await frames(tester);
     expect(harvested, [4]);
     await tester.pumpWidget(const SizedBox());
@@ -320,7 +320,7 @@ void robustnessTests() {
     final api = ApiClient(baseUrl: 'http://x', client: MockClient((req) async => json([])));
     await tester.pumpWidget(MaterialApp(home: FarmScreen(api: api, initial: Farm.fromJson(f))));
     await frames(tester);
-    for (final at in const [Offset(0, -40), Offset(0, 1)]) {
+    for (final at in const [Offset(6, -40), Offset(6, 28)]) {
       await tester.tapAt(plotTap(tester, 6) + at);
       await frames(tester);
       expect(find.text('Купить грядку?'), findsOneWidget);

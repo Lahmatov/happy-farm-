@@ -39,8 +39,8 @@ class DecorComponent extends PositionComponent {
       // The sails turn in the vertical plane, which the raised camera flattens a little.
       canvas
         ..save()
-        ..translate(spot.baseX, spot.baseY - 61.5)
-        ..scale(1, 0.866)
+        ..translate(spot.baseX, spot.baseY - 61.5 * spot.scale)
+        ..scale(spot.scale, 0.866 * spot.scale)
         ..rotate(_time * 0.7 + 0.45);
       drawSprite(canvas, sp['decor_sails'], Rect.fromCenter(center: Offset.zero, width: 128, height: 128));
       canvas.restore();

@@ -243,9 +243,9 @@ def milk():
 
 # item, clockwise tilt, size, shift inside the disc
 BUBBLES = {
-    'radish': (radish, 0.35, 0.97, (0.0, -0.2)),
+    'radish': (radish, 0.35, 1.06, (0.0, -0.45)),
     'wheat': (wheat, 0.12, 0.95, (0, -0.2)),
-    'carrot': (carrot, 0.5, 0.95, (-0.1, -0.15)),
+    'carrot': (carrot, 0.5, 1.07, (-0.1, -0.33)),
     'strawberry': (strawberry, 0.22, 1.12, (0, -0.1)),
     'corn': (corn, 0.38, 1.05, (0, 0)),
     'egg': (egg, 0.1, 1.05, (0, 0)),
@@ -276,6 +276,20 @@ def bubble(kind):
     make()
     new = [o for o in everything() if o not in before]
     place(new, x, z0 + z, size, tilt, -1.6)
+    outline(everything())
+    front()
+
+
+def item(kind):
+    """The same produce without the disc, centred and scaled to fill 85 % of the canvas."""
+    make, tilt, *_ = BUBBLES[kind]
+    make()
+    place(everything(), tilt=tilt)
+    bpy.context.view_layer.update()
+    pts = [o.matrix_world @ v.co for o in everything() for v in o.data.vertices]
+    x0, x1, z0, z1 = min(p.x for p in pts), max(p.x for p in pts), min(p.z for p in pts), max(p.z for p in pts)
+    size = 4.9 / max(x1 - x0, z1 - z0)
+    place(everything(), -(x0 + x1) / 2 * size, -(z0 + z1) / 2 * size, size)
     outline(everything())
     front()
 
@@ -336,13 +350,25 @@ def farmer(shirt, hair, braids):
     blob([(-0.9, 1.34, 0.12), (-0.45, 1.24, 0.17), (0, 1.21, 0.18), (0.45, 1.24, 0.17), (0.9, 1.34, 0.12)], mat(*shirt), -1.45)
 
 
+HIM = ('#2f78c8', '#5db4f5'), ('#6b3a1a', '#8f5327'), False
+HER = ('#b8322a', '#f0604a'), ('#c96a1c', '#f0a040'), True
+
+
 def friends():
-    for args, x, z, tilt, y in (((('#2f78c8', '#5db4f5'), ('#6b3a1a', '#8f5327'), False), 1.2, 0.5, 0.1, 1.6),
-                                ((('#b8322a', '#f0604a'), ('#c96a1c', '#f0a040'), True), -1.15, -0.1, -0.1, -0.6)):
+    for args, x, z, tilt, y in ((HIM, 1.2, 0.5, 0.1, 1.6), (HER, -1.15, -0.1, -0.1, -0.6)):
         before = set(everything())
         farmer(*args)
         new = [o for o in everything() if o not in before]
         place(new, x, z, 0.82, tilt, y)
+    outline(everything())
+    front()
+
+
+def unfriend():
+    farmer(*HIM)
+    place(everything(), -0.4, 0.1, 1.05, -0.06)
+    prism(circle(1.12, 1.6, -1.55), 0.5, mat('#c22a22', '#f0604a'), 0.15, -2.6)
+    plain(prism([(2.25, -1.33), (0.95, -1.33), (0.95, -1.77), (2.25, -1.77)], 0.2, paint('#fffaea'), 0.05, -2.9))
     outline(everything())
     front()
 
@@ -400,9 +426,11 @@ SPRITES = {
     'icon_coin': (coin, (48, 48), (24, 24), (192, 192)),
     'icon_star': (star, *ICON),
     'icon_friends': (friends, *ICON),
+    'icon_unfriend': (unfriend, *ICON),
     'icon_basket': (basket, *ICON),
     'icon_lock': (lock, *ICON),
     'icon_plus': (plus, *ICON),
     'fx_sparkle': (sparkle, (40, 40), (20, 20), (160, 160)),
 }
 SPRITES.update({f'bubble_{k}': (lambda k=k: bubble(k), *ROUND) for k in BUBBLES})
+SPRITES.update({f'item_{k}': (lambda k=k: item(k), *ICON) for k in BUBBLES})

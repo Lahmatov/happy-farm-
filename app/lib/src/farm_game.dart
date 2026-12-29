@@ -31,6 +31,24 @@ class FarmGame extends FlameGame with ScaleDetector {
 
   Iterable<IsoTile> get tiles => _plots.values.cast<IsoTile>().followedBy(_animals.values);
 
+  /// The tile whose time card is open, and the part of the screen the card covers.
+  IsoTile? chosen;
+  Rect? _card;
+
+  void showCard({int? plot, int? pen, required Rect card}) {
+    chosen = plot != null ? _plots[plot] : _animals[pen];
+    _card = card;
+  }
+
+  void hideCard() => chosen = _card = null;
+
+  /// Marks do not stick out from under the card.
+  bool isUnderCard(IsoTile tile) {
+    final card = _card;
+    if (card == null || tile == chosen) return card != null;
+    return card.overlaps(_rectToScreen(tile.bubble.shift(tile.position.toOffset())));
+  }
+
   bool get isOwn => onAnimalTap != null;
 
   @override
@@ -74,6 +92,7 @@ class FarmGame extends FlameGame with ScaleDetector {
         ..serverNow = serverNow;
       _wild[p.index]?.visible = !c.tappable;
     }
+    _groupRipe();
     for (var slot = 0; slot < farm.animalSlots && slot < animalSlots; slot++) {
       var c = _animals[slot];
       if (c == null) world.add(c = _animals[slot] = AnimalComponent(slot, this));
@@ -82,6 +101,22 @@ class FarmGame extends FlameGame with ScaleDetector {
         ..serverNow = serverNow;
     }
     if (!_framed) _frame();
+  }
+
+  /// One bubble per group of touching beds with the same ripe crop, on its first bed.
+  void _groupRipe() {
+    final open = {for (final p in _plots.values) if (p.isRipe) p};
+    for (final p in _plots.values) {
+      p.leadsGroup = open.contains(p);
+      if (!open.remove(p)) continue;
+      final group = [p];
+      while (group.isNotEmpty) {
+        final at = plotScene(group.removeLast().plot.index);
+        final next = open.where((q) => q.plot.cropId == p.plot.cropId && areNeighbours(at, plotScene(q.plot.index))).toList();
+        open.removeAll(next);
+        group.addAll(next);
+      }
+    }
   }
 
   // --- Camera -----------------------------------------------------------------------------------
@@ -110,6 +145,8 @@ class FarmGame extends FlameGame with ScaleDetector {
   /// Position on the screen (game-local) of a point of the scene.
   Offset toScreen(Offset scene) => (scene - _center) * zoom + _screen.center(Offset.zero);
   Offset _toScene(Offset local) => (local - _screen.center(Offset.zero)) / zoom + _center;
+
+  Rect _rectToScreen(Rect scene) => toScreen(scene.topLeft) & scene.size * zoom;
 
   Offset plotCenter(int index) => toScreen(plotScene(index));
   Offset penCenter(int slot) => toScreen(penScene(slot));

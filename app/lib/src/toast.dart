@@ -63,7 +63,7 @@ class _ToastState extends State<_Toast> {
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 9, 16, 10),
                   decoration: panel(),
-                  child: Text(widget.text, textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Nunito', color: Palette.ink, fontWeight: FontWeight.w900, fontSize: 17)),
+                  child: _Balanced(widget.text),
                 ),
               ),
             ),
@@ -72,4 +72,29 @@ class _ToastState extends State<_Toast> {
       ),
     );
   }
+}
+
+/// Text that breaks into lines of similar length instead of leaving one word alone.
+class _Balanced extends StatelessWidget {
+  final String text;
+  const _Balanced(this.text);
+
+  static const _style = TextStyle(fontFamily: 'Nunito', color: Palette.ink, fontWeight: FontWeight.w900, fontSize: 17);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final style = DefaultTextStyle.of(context).style.merge(_style); // what Text will really use
+        final painter = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context))
+          ..layout(maxWidth: box.maxWidth);
+        final lines = painter.computeLineMetrics().length;
+        // The narrowest width that needs no extra line.
+        var width = painter.width;
+        while (lines > 1 && width > 80) {
+          painter.layout(maxWidth: width - 8);
+          if (painter.computeLineMetrics().length > lines) break;
+          width -= 8;
+        }
+        painter.dispose();
+        return ConstrainedBox(constraints: BoxConstraints(maxWidth: width.ceilToDouble()), child: Text(text, textAlign: TextAlign.center, style: _style));
+      });
 }

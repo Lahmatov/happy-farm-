@@ -30,6 +30,9 @@ Offset plotScene(int index) {
   return cellCenter(col * plotPitch + (lower ? 6.6 : 0), row * plotPitch + (lower ? 6.6 : 0));
 }
 
+/// Two beds that share an edge.
+bool areNeighbours(Offset a, Offset b) => ((a.dx - b.dx).abs() - tileHalfW * plotPitch).abs() < 1 && ((a.dy - b.dy).abs() - tileHalfH * plotPitch).abs() < 1;
+
 /// Pens stand in a row along the lane between the two fields.
 Offset penScene(int slot) => cellCenter(2.225 + slot * penPitch, 4.4);
 
@@ -43,7 +46,8 @@ class DecorSpot {
   // That ground point inside the sprite's own width x height.
   final double baseX;
   final double baseY;
-  const DecorSpot(this.sprite, this.x, this.y, this.width, this.height, this.baseX, this.baseY);
+  final double scale; // already applied to the sizes above
+  const DecorSpot(this.sprite, this.x, this.y, this.width, this.height, this.baseX, this.baseY, this.scale);
 
   Rect get rect => Rect.fromLTWH(x - baseX, y - baseY, width, height);
 }
@@ -68,23 +72,22 @@ const _decorSizes = {
 
 DecorSpot _spot(String sprite, double x, double y, [double k = 1]) {
   final s = _decorSizes[sprite]!;
-  return DecorSpot(sprite, x, y, s.$1 * k, s.$2 * k, s.$3 * k, s.$4 * k);
+  return DecorSpot(sprite, x, y, s.$1 * k, s.$2 * k, s.$3 * k, s.$4 * k, k);
 }
 
 /// Buildings and props that frame the field and the pens.
 final _farmstead = <DecorSpot>[
   _spot('decor_barn', -128, -24),
-  _spot('decor_windmill', -4, -66),
+  _spot('decor_windmill', -4, -60, 0.85),
   _spot('decor_house', 122, -30),
   _spot('decor_tree', -196, -128, 0.9),
   _spot('decor_pine', 66, -152, 0.85),
-  _spot('decor_sunflowers', 206, 14, 0.8),
-  _spot('decor_bush', -214, 40, 0.8),
+  _spot('decor_sunflowers', 284, 24, 0.9),
+  _spot('decor_bush', -262, 60, 0.9),
   // A fence sprite is one tile edge long and runs along a column of cells.
   for (final row in const [0.0, 1.0, 2.0]) _spot('decor_fence', cellCenter(4.45, row).dx, cellCenter(4.45, row).dy),
   _spot('decor_pond', -160, 352),
-  _spot('decor_crate', -36, 374),
-  _spot('decor_hay', 236, 250),
+  _spot('decor_hay', 272, 252),
   _spot('decor_stones', -250, 300),
 ];
 
@@ -124,6 +127,7 @@ final Map<int, DecorSpot> wildPlots = {
     (22, 'decor_bush', 0.8),
   ])
     i: _spot(sprite, plotScene(i).dx, plotScene(i).dy + 6, k),
+  12: _spot('decor_crate', -36, 374), // beside the pond until the second field opens
 };
 
 final List<Offset> tileCenters = [
@@ -172,7 +176,7 @@ const lanes = <(double, List<(double, double)>)>[
 const yards = [
   (Offset(-130, -4), 72.0),
   (Offset(124, -14), 78.0),
-  (Offset(-4, -62), 48.0),
+  (Offset(-4, -56), 44.0),
 ];
 
 /// The part of the world the camera may show.
@@ -208,7 +212,7 @@ Rect tilesRect(Iterable<int> plots, int pens) {
 }
 
 /// The barn, the house and the pens: the opening view never shows less than this.
-const homestead = Rect.fromLTRB(-200, -158, 200, 372);
+const homestead = Rect.fromLTRB(-200, -164, 200, 372);
 
 /// The opening view: [owned] and the [homestead] fill the part of the [screen] that the panels ([insets]) leave free.
 ({double zoom, Offset center}) startView(Rect owned, Size screen, EdgeInsets insets) {

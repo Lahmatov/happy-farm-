@@ -12,6 +12,7 @@ import 'package:http/testing.dart';
 import 'package:happy_farm/src/api.dart';
 import 'package:happy_farm/src/farm_game.dart';
 import 'package:happy_farm/src/farm_screen.dart';
+import 'package:happy_farm/src/farm_tiles.dart';
 import 'package:happy_farm/src/friend_farm_screen.dart';
 import 'package:happy_farm/src/friends_screen.dart';
 import 'package:happy_farm/src/iso.dart';
@@ -208,7 +209,7 @@ void main() {
         for (var i = 0; i < 12; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
-        for (final at in const [Offset(0, -45), Offset(0, -25), Offset(-24, 1), Offset(24, 1), Offset(0, 20)]) {
+        for (final at in const [Offset(0, -45), Offset(0, -25), Offset(-24, 1), Offset(24, 1), Offset(6, 28)]) {
           taps.clear();
           await tester.tapAt(game.plotCenter(next) + at * game.zoom);
           await tester.pump(const Duration(milliseconds: 50));
@@ -229,6 +230,16 @@ void main() {
           expect(pens, [slot], reason: '$at of pen $slot');
         }
       }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('touching beds with the same ripe crop share one bubble', (tester) async {
+      await start(tester);
+      final farm = richFarm();
+      const crops = {0: 'corn', 1: 'corn', 2: 'radish', 3: 'corn', 5: 'corn'}; // 0-1-3-5 touch each other in a chain
+      farm['plots'] = [for (var i = 0; i < 24; i++) plotJson(i, crop: crops[i], planted: 100, ready: 900)];
+      game.setFarm(Farm.fromJson(farm), 1000);
+      expect([for (final t in game.tiles.whereType<PlotComponent>()) if (t.hasBubble) t.plot.index], [0, 2]);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -303,7 +314,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       game.setFarm(Farm.fromJson(richFarm()), 1000);
       await tester.pump(const Duration(milliseconds: 50));
-      await tester.tapAt(game.penCenter(2) + const Offset(33, -56) * game.zoom);
+      await tester.tapAt(game.penCenter(2) + const Offset(36, -70) * game.zoom);
       await tester.pump(const Duration(milliseconds: 50));
       expect((plots, pens).toString(), own ? '([], [2])' : '([], [])');
       await tester.pumpWidget(const SizedBox());
@@ -440,6 +451,8 @@ void main() {
     await shoot('all_ripe', pro, farm(ripe(6)));
     await shoot('all_ripe_10', pro, farm(ripe(10)));
     await shoot('info', pro, farm(), act: () => tester.tapAt(plotTap(tester, 1)));
+    await shoot('info_pen_se', se, farm(), act: () => tester.tapAt(penTap(tester, 1)));
+    await shoot('info_top', pro, farm(grown(24)), act: () => tester.tapAt(plotTap(tester, 2)));
     await shoot('zoomed_out', pro, farm(), act: pinchOut);
     await shoot('full', pro, farm(grown(24)));
     await shoot('full_se', se, farm(grown(24)));
