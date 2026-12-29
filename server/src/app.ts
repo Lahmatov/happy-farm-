@@ -40,7 +40,7 @@ export function createApp(game: Game): Server {
       if (route === 'GET /farm') return send(200, game.farm(auth()));
       if (route === 'POST /plant') return send(200, game.plant(auth(), int(body.plot, 'plot'), String(body.cropId)));
       if (route === 'POST /harvest') return send(200, game.harvest(auth(), int(body.plot, 'plot')));
-      if (route === 'POST /unlock-plot') return send(200, game.unlockPlot(auth()));
+      if (route === 'POST /unlock-plot') return send(200, game.unlockPlot(auth(), body.plot === undefined ? undefined : int(body.plot, 'plot')));
       if (route === 'POST /dog/buy') return send(200, game.buyDog(auth()));
       if (route === 'POST /daily/claim') return send(200, game.claimDaily(auth()));
       if (route === 'GET /events') return send(200, game.events(auth()));

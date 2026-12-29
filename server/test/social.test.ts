@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { CHEAPEST_SEED_PRICE, CROPS, DAILY_COINS, MAX_WATERINGS, PHRASES } from '../src/catalog.ts';
+import { CHEAPEST_SEED_PRICE, CROPS, DAILY_COINS, MAX_WATERINGS, PHRASES, xpForLevel } from '../src/catalog.ts';
 import { openDb } from '../src/db.ts';
 import { Game, GameError } from '../src/game.ts';
 
@@ -40,6 +40,7 @@ function setup() {
     advance: (s: number) => { t += s; },
     setRoll: (r: number) => { roll = r; },
     setCoins: (id: number, coins: number) => db.prepare('UPDATE users SET coins = ? WHERE id = ?').run(coins, id),
+    setXp: (id: number, xp: number) => db.prepare('UPDATE users SET xp = ? WHERE id = ?').run(xp, id),
     giveDog: (id: number) => db.prepare('UPDATE users SET dog = 1 WHERE id = ?').run(id),
     totalCoins: () => (db.prepare('SELECT SUM(coins) AS n FROM users').get() as { n: number }).n,
   };
@@ -104,7 +105,7 @@ test('reading up to an id leaves later events unread, and never goes back or ahe
   assert.equal(game.farm(anna).unreadEvents, 1);
 });
 
-test('100 events are kept per player, 50 are shown, and other journals are not trimmed', () => {
+test('50 events are kept per player, all are shown, and other journals are not trimmed', () => {
   const { db, game, anna, boris, advance } = setup();
   game.sendPhrase(anna, boris, 'hello'); // the oldest event of all, in the other journal
   for (let i = 0; i < 105; i++) {
@@ -112,11 +113,11 @@ test('100 events are kept per player, 50 are shown, and other journals are not t
     game.sendPhrase(boris, anna, 'hello');
   }
   const stored = db.prepare('SELECT user_id, COUNT(*) AS n FROM events GROUP BY user_id ORDER BY user_id').all().map((r: any) => [r.user_id, r.n]);
-  assert.deepEqual(stored, [[anna, 100], [boris, 1]]);
+  assert.deepEqual(stored, [[anna, 50], [boris, 1]]);
   const shown = game.events(anna);
   assert.equal(shown.length, 50);
   assert.equal(shown[0].id, 107); // after the friendship and Anna's own phrase
-  assert.equal(game.farm(anna).unreadEvents, 100);
+  assert.equal(game.farm(anna).unreadEvents, 50);
   assert.deepEqual(game.readEvents(anna, shown[0].id), { unreadEvents: 0 });
 });
 
@@ -136,7 +137,7 @@ test('the journal shows what the owner really lost, for every crop and every thi
     advance(crop.growSeconds);
     let taken = 0;
     for (let i = 0; i < 5; i++) {
-      const thief = player(`Вор${i}`);
+      const thief = player(`Вор${i}`, 5000);
       befriend(thief, anna);
       const r = game.steal(thief, anna, 0);
       assert.deepEqual([r.caught, r.fine], [false, 0]);
@@ -173,13 +174,14 @@ test('a caught thief takes nothing, pays the owner and has used up the attempt',
   const s = setup();
   const { game, anna, boris } = s;
   s.giveDog(anna);
+  s.setXp(boris, 50); // level 2, enough for carrots
   game.plant(anna, 0, 'carrot'); // a slice is 2 carrots, 10 coins
   s.advance(900);
   s.setRoll(CAUGHT);
   const before = { anna: game.farm(anna).coins, total: s.totalCoins() };
   const { farm, ...r } = game.steal(boris, anna, 0);
   assert.deepEqual(r, { amount: 0, earned: 0, xp: 0, caught: true, fine: 10 });
-  assert.deepEqual([farm.id, farm.coins, farm.xp], [boris, 190, 0]);
+  assert.deepEqual([farm.id, farm.coins, farm.xp], [boris, 190, 50]);
   assert.equal(game.farm(anna).coins, before.anna + 10);
   assert.equal(s.totalCoins(), before.total);
   const [e] = game.events(anna);
@@ -216,6 +218,7 @@ test('a fine never takes the last seed money and never creates coins, for every 
       s.game.plant(s.boris, 0, 'radish'); // something is growing, so no seed top-up blurs the sum
       s.advance(crop.growSeconds);
       s.setCoins(s.boris, coins);
+      s.setXp(s.boris, 5000);
       s.setRoll(CAUGHT);
       const total = s.totalCoins();
       const r = s.game.steal(s.boris, s.anna, 0);
@@ -227,12 +230,51 @@ test('a fine never takes the last seed money and never creates coins, for every 
   }
 });
 
+test('a thief takes only crops they could plant; a refusal costs nothing and leaves no trace', () => {
+  for (const crop of CROPS.filter((c) => c.unlockLevel > 1)) {
+    const s = setup();
+    const { game, db, anna, boris } = s;
+    s.giveDog(anna);
+    s.setCoins(anna, crop.seedPrice);
+    game.plant(anna, 0, crop.id);
+    s.advance(crop.growSeconds);
+    const needed = xpForLevel(crop.unlockLevel - 1);
+    s.setXp(boris, needed - 1);
+    s.setRoll(CAUGHT);
+    const snapshot = () => JSON.stringify(['users', 'plots', 'steals', 'events'].map((table) => db.prepare(`SELECT * FROM ${table}`).all()));
+    const before = snapshot();
+    assert.throws(() => game.steal(boris, anna, 0), (e: GameError) => e.status === 403 && e.message === 'level too low', crop.id);
+    assert.equal(snapshot(), before);
+    assert.equal(s.rolls(), 0);
+    s.setXp(boris, needed); // the attempt is still there once the level is reached
+    s.setRoll(LUCKY);
+    assert.ok(game.steal(boris, anna, 0).earned > 0, crop.id);
+  }
+});
+
+test('a newcomer gets next to nothing by watering and stealing at a rich neighbour', () => {
+  const best = CROPS.map((crop) => {
+    const s = setup();
+    s.db.prepare('UPDATE users SET unlocked_plots = 24 WHERE id = ?').run(s.anna);
+    s.setCoins(s.anna, 24 * crop.seedPrice);
+    for (let i = 0; i < 24; i++) s.game.plant(s.anna, i, crop.id);
+    s.advance(crop.growSeconds * 0.95);
+    for (let i = 0; i < 24; i++) s.game.water(s.boris, s.anna, i); // 20 of them paid, and all beds ripen
+    for (let i = 0; i < 24; i++) try { s.game.steal(s.boris, s.anna, i); } catch (e) { assert.ok(status(403)(e)); }
+    const { coins, xp, level } = s.game.farm(s.boris);
+    return [crop.id, coins - 200, xp, level];
+  });
+  assert.deepEqual(best.slice(0, 2), [['radish', 24, 44, 1], ['wheat', 96, 44, 1]]);
+  for (const [id, ...got] of best.slice(2)) assert.deepEqual(got, [0, 20, 1], String(id));
+});
+
 // --- watering
 
 test('each watering takes 10% of the full time off, everywhere the time matters', () => {
   const s = setup();
   const { game, anna, boris } = s;
   const helpers = [boris, ...['Вера', 'Глеб', 'Дина'].map((n) => { const p = s.player(n); s.befriend(p, anna); return p; })];
+  s.setXp(boris, 5000); // he also steals below
   for (const crop of CROPS) {
     s.setCoins(anna, crop.seedPrice);
     const plantedAt = s.now();
@@ -294,14 +336,21 @@ test('a new planting starts dry', () => {
   assert.equal(game.water(boris, anna, 0).xp, 1);
 });
 
-test('a helper earns a tenth of the crop xp, at least 1', () => {
+test('a helper earns a tenth of the crop xp, at least 1, and only 1 for a crop they could not plant', () => {
   for (const crop of CROPS) {
-    const { game, anna, boris, setCoins } = setup();
+    const { game, anna, boris, setCoins, setXp, player, befriend } = setup();
+    const needed = crop.unlockLevel === 1 ? 0 : xpForLevel(crop.unlockLevel - 1);
+    setXp(boris, needed); // just reached the level
     setCoins(anna, crop.seedPrice);
     game.plant(anna, 0, crop.id);
     const xp = Math.max(1, Math.floor(crop.xp / 10));
     assert.equal(game.water(boris, anna, 0).xp, xp, crop.id);
-    assert.equal(game.farm(boris).xp, xp);
+    assert.equal(game.farm(boris).xp, needed + xp);
+    if (needed) {
+      const vera = player('Вера', needed - 1);
+      befriend(vera, anna);
+      assert.equal(game.water(vera, anna, 0).xp, 1, crop.id);
+    }
     assert.ok(xp < crop.xp, `${crop.id}: helping pays less than growing it yourself`);
   }
 });
@@ -311,6 +360,7 @@ test('20 rewarded waterings in any 24 hours, whatever happens to the journal or 
   const { game, db, anna, boris } = s;
   db.prepare('UPDATE users SET unlocked_plots = 24 WHERE id = ?').run(anna);
   s.setCoins(anna, 100000);
+  s.setXp(boris, 5000);
   for (let i = 0; i < 24; i++) game.plant(anna, i, 'watermelon');
   for (let i = 0; i < 20; i++) assert.equal(game.water(boris, anna, i).xp, 60);
   s.clearJournal();
@@ -318,7 +368,7 @@ test('20 rewarded waterings in any 24 hours, whatever happens to the journal or 
   s.befriend(boris, anna);
   assert.equal(game.water(boris, anna, 20).xp, 0); // allowed, unpaid
   assert.equal(game.friendFarm(boris, anna).plots[20].waterings, 1);
-  assert.equal(game.farm(boris).xp, 1200);
+  assert.equal(game.farm(boris).xp, 6200);
   s.advance(HOUR);
   game.sendPhrase(boris, anna, 'hello'); // writes to the same table, must not clear the count
   s.advance(12 * HOUR);
@@ -480,6 +530,12 @@ test('the new routes work over HTTP, need a token and reject bad input', async (
     for (const upTo of [undefined, '1', 1.5, null]) assert.equal((await call('POST', '/events/read', anna, { upTo })).status, 400);
     for (const plot of [undefined, '0', 0.5, 99, 1e300]) assert.equal((await call('POST', water, boris, { plot })).status, 400);
     assert.equal((await call('POST', phrase, boris, {})).status, 400);
+    for (const plot of ['6', 6.5, null, -1]) assert.equal((await call('POST', '/unlock-plot', anna, { plot })).status, 400);
+    assert.equal((await call('POST', '/unlock-plot', anna, { plot: 7 })).status, 409);
+    for (let i = 0; i < 2; i++) { // the second one is a retry
+      const { status: code, json } = await call('POST', '/unlock-plot', anna, { plot: 6 });
+      assert.deepEqual([code, json.coins, json.plots[6].unlocked, json.plots[7].unlocked], [200, 1495, true, false]);
+    }
 
     assert.deepEqual((await call('GET', '/phrases')).json[0], { id: 'thanks', text: 'Спасибо!' });
     const watered = await call('POST', water, boris, { plot: 0 });

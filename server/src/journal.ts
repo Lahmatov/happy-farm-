@@ -3,8 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 export type EventKind = 'steal' | 'caught' | 'water' | 'phrase' | 'friend';
 interface EventDetails { cropId?: string; amount?: number; coins?: number; phraseId?: string }
 
-const KEEP = 100; // events stored per player
-const PAGE = 50; // events shown at once
+const KEEP = 50; // events stored per player; all of them are shown, so the unread count matches the list
 
 /** What neighbours did on a player's farm. Has no transactions of its own: `Game` wraps every write. */
 export class Journal {
@@ -25,7 +24,7 @@ export class Journal {
   list(ownerId: number) {
     return this.db.prepare(`SELECT e.*, a.name AS actor_name, e.id > o.events_read_to AS unread
       FROM events e JOIN users a ON a.id = e.actor_id JOIN users o ON o.id = e.user_id
-      WHERE e.user_id = ? ORDER BY e.id DESC LIMIT ?`).all(ownerId, PAGE).map((e: any) => ({
+      WHERE e.user_id = ? ORDER BY e.id DESC LIMIT ?`).all(ownerId, KEEP).map((e: any) => ({
       id: e.id, kind: e.kind, actorId: e.actor_id, actorName: e.actor_name, cropId: e.crop_id,
       amount: e.amount, coins: e.coins, phraseId: e.phrase_id, at: e.at, unread: !!e.unread,
     }));

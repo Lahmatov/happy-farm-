@@ -257,11 +257,13 @@ export class Game {
       if (!this.areFriends(thiefId, ownerId)) throw new GameError(403, 'not friends');
       const p = this.plot(ownerId, idx);
       if (!p.crop_id || !this.ready(p)) throw new GameError(409, 'nothing to steal');
+      const crop = CROP_BY_ID.get(p.crop_id)!;
+      // Otherwise a newcomer with a rich friend would skip the whole early game in one visit.
+      if (levelForXp(this.user(thiefId).xp) < crop.unlockLevel) throw new GameError(403, 'level too low');
       const already = this.db.prepare('SELECT 1 FROM steals WHERE plot_user_id = ? AND plot_idx = ? AND planted_at = ? AND thief_id = ?')
         .get(ownerId, idx, p.planted_at, thiefId);
       if (already) throw new GameError(409, 'already stolen from this plot');
       if (p.stolen_share + STEAL_SLICE > STEAL_MAX_SHARE + 1e-9) throw new GameError(409, 'plot picked clean');
-      const crop = CROP_BY_ID.get(p.crop_id)!;
       const amount = Math.max(1, Math.floor(crop.yieldCount * STEAL_SLICE));
       const earned = amount * crop.sellPrice;
       this.db.prepare('INSERT INTO steals VALUES (?, ?, ?, ?)').run(ownerId, idx, p.planted_at, thiefId);
@@ -292,7 +294,10 @@ export class Game {
       this.db.prepare('INSERT INTO waterings VALUES (?, ?, ?, ?)').run(ownerId, idx, p.planted_at, helperId);
       let xp = 0;
       if (this.countRecent(helperId, 'water_xp', DAY) < WATER_XP_PER_DAY) {
-        xp = Math.max(1, Math.floor(CROP_BY_ID.get(p.crop_id)!.xp / 10));
+        const crop = CROP_BY_ID.get(p.crop_id)!;
+        // Any crop may be watered, but one the helper could not plant pays the minimum, as with stealing.
+        const known = levelForXp(this.user(helperId).xp) >= crop.unlockLevel;
+        xp = known ? Math.max(1, Math.floor(crop.xp / 10)) : 1;
         this.db.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').run(xp, helperId);
         this.addRecent(helperId, 'water_xp', ownerId);
       }
@@ -375,9 +380,15 @@ export class Game {
     });
   }
 
-  unlockPlot(userId: number) {
+  /** `idx` says which plot is meant, so a retry after a lost reply does not buy one more. Old clients omit it. */
+  unlockPlot(userId: number, idx?: number) {
     return this.tx(() => {
       const u = this.user(userId);
+      if (idx !== undefined) {
+        if (idx < 0) throw new GameError(400, 'bad plot');
+        if (idx < u.unlocked_plots) return this.farm(userId);
+        if (idx > u.unlocked_plots) throw new GameError(409, 'not the next plot');
+      }
       if (u.unlocked_plots >= TOTAL_PLOTS) throw new GameError(409, 'all plots unlocked');
       if (u.coins < PLOT_UNLOCK_PRICE) throw new GameError(402, 'not enough coins');
       this.db.prepare('UPDATE users SET coins = coins - ?, unlocked_plots = unlocked_plots + 1 WHERE id = ?')
