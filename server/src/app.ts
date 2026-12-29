@@ -41,6 +41,11 @@ export function createApp(game: Game): Server {
       if (route === 'POST /plant') return send(200, game.plant(auth(), int(body.plot, 'plot'), String(body.cropId)));
       if (route === 'POST /harvest') return send(200, game.harvest(auth(), int(body.plot, 'plot')));
       if (route === 'POST /unlock-plot') return send(200, game.unlockPlot(auth()));
+      if (route === 'POST /dog/buy') return send(200, game.buyDog(auth()));
+      if (route === 'POST /daily/claim') return send(200, game.claimDaily(auth()));
+      if (route === 'GET /events') return send(200, game.events(auth()));
+      if (route === 'POST /events/read') return send(200, game.readEvents(auth(), int(body.upTo, 'upTo')));
+      if (route === 'GET /phrases') return send(200, game.phrases());
       if (route === 'GET /friends') return send(200, game.friends(auth()));
       if (route === 'POST /friends') return send(200, game.requestFriend(auth(), String(body.name ?? '')));
       if (route === 'GET /friend-requests') return send(200, game.friendRequests(auth()));
@@ -48,6 +53,10 @@ export function createApp(game: Game): Server {
       if (m && req.method === 'GET') return send(200, game.friendFarm(auth(), Number(m[1])));
       m = url.pathname.match(/^\/friends\/(\d+)\/steal$/);
       if (m && req.method === 'POST') return send(200, game.steal(auth(), Number(m[1]), int(body.plot, 'plot')));
+      m = url.pathname.match(/^\/friends\/(\d+)\/water$/);
+      if (m && req.method === 'POST') return send(200, game.water(auth(), Number(m[1]), int(body.plot, 'plot')));
+      m = url.pathname.match(/^\/friends\/(\d+)\/phrase$/);
+      if (m && req.method === 'POST') return send(200, game.sendPhrase(auth(), Number(m[1]), String(body.phraseId)));
       m = url.pathname.match(/^\/friends\/(\d+)\/remove$/);
       if (m && req.method === 'POST') return send(200, game.removeFriend(auth(), Number(m[1])));
       m = url.pathname.match(/^\/friend-requests\/(\d+)\/(accept|decline)$/);
