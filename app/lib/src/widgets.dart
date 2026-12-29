@@ -275,7 +275,10 @@ class GameButton extends StatefulWidget {
 
   /// Number on a red disc in the corner; hidden when zero.
   final int badge;
-  const GameButton({super.key, required this.label, this.sprite, required this.onPressed, this.busy = false, this.tone = ButtonTone.green, this.badge = 0});
+
+  /// Picture above the label, for a narrow button in the bottom bar.
+  final bool stacked;
+  const GameButton({super.key, required this.label, this.sprite, required this.onPressed, this.busy = false, this.tone = ButtonTone.green, this.badge = 0, this.stacked = false});
 
   @override
   State<GameButton> createState() => _GameButtonState();
@@ -310,22 +313,24 @@ class _GameButtonState extends State<GameButton> {
       clipBehavior: Clip.none,
       children: [
         Container(
-          height: 62,
+          height: widget.stacked ? 65 : 62,
           padding: EdgeInsets.only(top: sunk ? _lip : 0, bottom: sunk ? 0 : _lip),
           decoration: BoxDecoration(color: sunk ? null : tone.shade, borderRadius: BorderRadius.circular(22), border: Border.all(color: Palette.ink, width: 2.5)),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            width: widget.stacked ? double.infinity : null, // a column alone would shrink to its label
+            padding: EdgeInsets.symmetric(horizontal: widget.stacked ? 5 : 14),
             decoration: BoxDecoration(color: tone.light, borderRadius: BorderRadius.circular(19)),
-            child: Row(
+            child: Flex(
+              direction: widget.stacked ? Axis.vertical : Axis.horizontal,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (widget.busy)
                   const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 4, color: Palette.white))
                 else ...[
-                  if (widget.sprite != null) ...[SpriteThumb(widget.sprite!, size: 42), const SizedBox(width: 6)],
+                  if (widget.sprite != null) ...[SpriteThumb(widget.sprite!, size: widget.stacked ? 34 : 42), if (!widget.stacked) const SizedBox(width: 6)],
                   Flexible(
                     child: FittedBox(
-                      child: Text(widget.label, style: _heavy.copyWith(color: Palette.white, fontSize: 21, shadows: outline(Palette.ink))),
+                      child: Text(widget.label, maxLines: 1, style: _heavy.copyWith(color: Palette.white, fontSize: widget.stacked ? 17 : 21, height: widget.stacked ? 1.2 : null, shadows: outline(Palette.ink))),
                     ),
                   ),
                 ],
@@ -343,7 +348,7 @@ class _GameButtonState extends State<GameButton> {
               padding: const EdgeInsets.symmetric(horizontal: 7),
               alignment: Alignment.center,
               decoration: BoxDecoration(color: Palette.red, borderRadius: BorderRadius.circular(15), border: Border.all(color: Palette.ink, width: 2.5)),
-              child: Text('${widget.badge}', textScaler: TextScaler.noScaling, style: _heavy.copyWith(fontSize: 16, height: 1.1, color: Palette.white)),
+              child: Text(widget.badge > 99 ? '99+' : '${widget.badge}', textScaler: TextScaler.noScaling, style: _heavy.copyWith(fontSize: 16, height: 1.1, color: Palette.white)),
             ),
           ),
       ],

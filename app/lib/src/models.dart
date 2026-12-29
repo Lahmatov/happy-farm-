@@ -39,6 +39,11 @@ class Plot {
   final int? readyAt;
   final bool ready;
 
+  /// Whether we have watered this planting of a neighbour. Null when the server does not say:
+  /// our own plot, or a server without watering.
+  final bool? wateredByMe;
+  final int waterings;
+
   const Plot({
     required this.index,
     required this.unlocked,
@@ -46,7 +51,13 @@ class Plot {
     this.plantedAt,
     this.readyAt,
     this.ready = false,
+    this.wateredByMe,
+    this.waterings = 0,
   });
+
+  /// The server takes one watering from each player and this many in all.
+  static const maxWaterings = 3;
+  bool get canWater => wateredByMe == false && waterings < maxWaterings;
 
   factory Plot.fromJson(Map<String, dynamic> j) => Plot(
         index: j['index'] as int,
@@ -55,6 +66,8 @@ class Plot {
         plantedAt: j['plantedAt'] as int?,
         readyAt: j['readyAt'] as int?,
         ready: j['ready'] as bool,
+        wateredByMe: j['wateredByMe'] as bool?,
+        waterings: j['waterings'] as int? ?? 0,
       );
 }
 
@@ -107,6 +120,83 @@ class Animal {
       );
 }
 
+/// The gift of the day. [day] and [coins] describe the gift that is waiting or comes next.
+class Daily {
+  /// Shown in the gift window; the server decides what is really paid.
+  static const rewards = [50, 75, 100, 150, 200, 250, 500];
+
+  final int day;
+  final int coins;
+  final bool available;
+  final int? nextAt;
+  const Daily({required this.day, required this.coins, required this.available, this.nextAt});
+
+  factory Daily.fromJson(Map<String, dynamic> j) =>
+      Daily(day: j['day'] as int, coins: j['coins'] as int, available: j['available'] as bool, nextAt: j['nextAt'] as int?);
+
+  bool isReady(int serverNow) => available || (nextAt != null && serverNow >= nextAt!);
+}
+
+/// Something a neighbour did on our farm.
+class FarmEvent {
+  final int id;
+  final String kind;
+  final int actorId;
+  final String actorName;
+  final String? cropId;
+  final int coins;
+  final String? phraseId;
+  final int at;
+  final bool unread;
+
+  const FarmEvent({
+    required this.id,
+    required this.kind,
+    required this.actorId,
+    required this.actorName,
+    this.cropId,
+    this.coins = 0,
+    this.phraseId,
+    required this.at,
+    this.unread = false,
+  });
+
+  factory FarmEvent.fromJson(Map<String, dynamic> j) => FarmEvent(
+        id: j['id'] as int,
+        kind: j['kind'] as String,
+        actorId: j['actorId'] as int,
+        actorName: j['actorName'] as String,
+        cropId: j['cropId'] as String?,
+        coins: j['coins'] as int? ?? 0,
+        phraseId: j['phraseId'] as String?,
+        at: j['at'] as int,
+        unread: j['unread'] as bool? ?? false,
+      );
+
+  bool isLike(FarmEvent o) => kind == o.kind && actorId == o.actorId && cropId == o.cropId && phraseId == o.phraseId;
+}
+
+/// Runs of the same thing done by the same neighbour, newest first like [events].
+List<List<FarmEvent>> groupEvents(List<FarmEvent> events) {
+  final groups = <List<FarmEvent>>[];
+  for (final e in events) {
+    if (groups.isNotEmpty && groups.last.last.isLike(e)) {
+      groups.last.add(e);
+    } else {
+      groups.add([e]);
+    }
+  }
+  return groups;
+}
+
+class Phrase {
+  final String id;
+  final String text;
+  const Phrase(this.id, this.text);
+
+  factory Phrase.fromJson(Map<String, dynamic> j) => Phrase(j['id'] as String, j['text'] as String);
+}
+
 class Farm {
   final int id;
   final String name;
@@ -118,6 +208,13 @@ class Farm {
   final int animalSlots;
   final int plotUnlockPrice;
   final int serverTime;
+  final bool dog;
+
+  /// Null on a neighbour's farm and on a server without dogs.
+  final int? dogPrice;
+  final int dogUnlockLevel;
+  final int unreadEvents;
+  final Daily? daily;
 
   const Farm({
     required this.id,
@@ -130,6 +227,11 @@ class Farm {
     this.animalSlots = 4,
     required this.plotUnlockPrice,
     required this.serverTime,
+    this.dog = false,
+    this.dogPrice,
+    this.dogUnlockLevel = 1,
+    this.unreadEvents = 0,
+    this.daily,
   });
 
   factory Farm.fromJson(Map<String, dynamic> j) => Farm(
@@ -144,6 +246,12 @@ class Farm {
         animalSlots: j['animalSlots'] as int? ?? 4,
         plotUnlockPrice: j['plotUnlockPrice'] as int,
         serverTime: j['serverTime'] as int,
+        // An older server knows nothing of these.
+        dog: j['dog'] as bool? ?? false,
+        dogPrice: j['dogPrice'] as int?,
+        dogUnlockLevel: j['dogUnlockLevel'] as int? ?? 1,
+        unreadEvents: j['unreadEvents'] as int? ?? 0,
+        daily: j['daily'] == null ? null : Daily.fromJson(j['daily'] as Map<String, dynamic>),
       );
 }
 

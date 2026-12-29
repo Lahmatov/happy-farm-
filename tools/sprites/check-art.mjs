@@ -4,12 +4,12 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 
-const CROPS = ['radish', 'wheat', 'carrot', 'strawberry', 'corn'];
+const CROPS = ['radish', 'wheat', 'carrot', 'tomato', 'strawberry', 'corn', 'sunflower', 'pumpkin', 'watermelon'];
 // Layers drawn in the same rect: all must be square and the same size.
 const TILES = [
   'soil_dry', 'soil_wet', 'soil_locked', 'soil_locked_b', 'soil_locked_c', 'soil_next', 'pen',
   ...CROPS.flatMap((c) => [0, 1, 2, 3].map((s) => `crop_${c}_${s}`)),
-  'animal_chicken', 'animal_sheep', 'animal_cow',
+  'animal_chicken', 'animal_sheep', 'animal_cow', 'dog', 'doghouse',
 ];
 // Everything else: required width:height (see _decorSizes in app/lib/src/iso.dart).
 const RATIO = {
@@ -17,7 +17,8 @@ const RATIO = {
   decor_cow: 168 / 108, decor_chicken: 124 / 88, decor_barn: 224 / 164, decor_hay: 136 / 88, decor_pond: 188 / 112, decor_windmill: 184 / 164, decor_sails: 1,
   decor_sunflowers: 128 / 96, decor_stones: 72 / 44, decor_house: 224 / 176, decor_fence: 96 / 72, decor_crate: 92 / 64, ground_grass: 1,
   ...Object.fromEntries([...CROPS, 'egg', 'wool', 'milk'].flatMap((k) => [[`bubble_${k}`, 1], [`item_${k}`, 1]])),
-  icon_coin: 1, icon_star: 1, icon_friends: 1, icon_basket: 1, icon_lock: 1, icon_plus: 1, icon_unfriend: 1, fx_sparkle: 1,
+  icon_coin: 1, icon_star: 1, icon_friends: 1, icon_basket: 1, icon_lock: 1, icon_plus: 1, icon_unfriend: 1,
+  icon_journal: 1, icon_gift: 1, icon_water: 1, icon_talk: 1, fx_sparkle: 1,
 };
 // Slabs whose diamond centre (50%, 68.75%) must be painted.
 const SOLID = ['soil_dry', 'soil_wet', 'soil_locked', 'soil_locked_b', 'soil_locked_c', 'soil_next', 'pen'];

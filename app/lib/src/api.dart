@@ -26,8 +26,12 @@ class StealResult {
   final int amount;
   final int earned;
   final int xp;
-  final Farm farm;
-  StealResult(this.amount, this.earned, this.xp, this.farm);
+  final Farm farm; // ours, not the neighbour's
+
+  /// The dog caught us: nothing is taken and [fine] is paid.
+  final bool caught;
+  final int fine;
+  StealResult(this.amount, this.earned, this.xp, this.farm, {this.caught = false, this.fine = 0});
 }
 
 class ApiClient {
@@ -103,7 +107,8 @@ class ApiClient {
     }, {'plot': plot});
   }
 
-  Future<Farm> unlockPlot() => _call('POST', '/unlock-plot', _farm);
+  /// [plot] is the one the player agreed to buy: if it is ours already, a retry costs nothing.
+  Future<Farm> unlockPlot(int plot) => _call('POST', '/unlock-plot', _farm, {'plot': plot});
 
   static List<Friend> _friends(dynamic j) => (j as List).map((f) => Friend.fromJson(f as Map<String, dynamic>)).toList();
 
@@ -132,8 +137,38 @@ class ApiClient {
 
   Future<StealResult> steal(int friendId, int plot) => _call('POST', '/friends/$friendId/steal', (j) {
         j as Map<String, dynamic>;
-        return StealResult(j['amount'] as int, j['earned'] as int, j['xp'] as int, _farm(j['farm']));
+        return StealResult(j['amount'] as int, j['earned'] as int, j['xp'] as int, _farm(j['farm']), caught: j['caught'] as bool? ?? false, fine: j['fine'] as int? ?? 0);
       }, {'plot': plot});
+
+  /// Returns our XP for the help and the neighbour's farm after it.
+  Future<({int xp, Farm farm})> water(int friendId, int plot) => _call('POST', '/friends/$friendId/water', (j) {
+        j as Map<String, dynamic>;
+        return (xp: j['xp'] as int, farm: _farm(j['farm']));
+      }, {'plot': plot});
+
+  List<Phrase>? _phrases; // they do not change while the app runs
+
+  Future<List<Phrase>> phrases() async {
+    final known = _phrases;
+    if (known != null) return known;
+    final phrases = await _call('GET', '/phrases', (j) => (j as List).map((p) => Phrase.fromJson(p as Map<String, dynamic>)).toList());
+    return _phrases = phrases;
+  }
+
+  Future<void> sendPhrase(int friendId, String phraseId) => _call('POST', '/friends/$friendId/phrase', (_) {}, {'phraseId': phraseId});
+
+  /// What neighbours did on our farm, newest first.
+  Future<List<FarmEvent>> events() => _call('GET', '/events', (j) => (j as List).map((e) => FarmEvent.fromJson(e as Map<String, dynamic>)).toList());
+
+  /// Marks everything up to this event as read; one that came later stays unread.
+  Future<void> readEvents(int upTo) => _call('POST', '/events/read', (_) {}, {'upTo': upTo});
+
+  Future<Farm> buyDog() => _call('POST', '/dog/buy', _farm);
+
+  Future<({int coins, Farm farm})> claimDaily() => _call('POST', '/daily/claim', (j) {
+        j as Map<String, dynamic>;
+        return (coins: j['coins'] as int, farm: _farm(j['farm']));
+      });
 
   Future<List<AnimalKind>> animalCatalog() => _call(
       'GET', '/animal-catalog', (j) => (j as List).map((a) => AnimalKind.fromJson(a as Map<String, dynamic>)).toList());
