@@ -70,6 +70,24 @@ test('unlock plot costs coins', () => {
   assert.throws(() => game.unlockPlot(a), /not enough coins/);
 });
 
+test('unlocking a named plot can be retried; without a name the next one is bought, as before', () => {
+  const db = openDb(':memory:');
+  const game = new Game(db);
+  const a = id(game, game.register('Anna').token);
+  const owned = (f: { plots: { unlocked: boolean }[] }) => f.plots.filter((p) => p.unlocked).length;
+  assert.equal(game.unlockPlot(a, 0).coins, 200); // owned: no charge, and no need to have the money
+  assert.throws(() => game.unlockPlot(a, 6), /not enough coins/);
+  db.prepare('UPDATE users SET coins = 20000').run();
+  assert.throws(() => game.unlockPlot(a, 7), (e: GameError) => e.status === 409);
+  for (let i = 0; i < 2; i++) {
+    const farm = game.unlockPlot(a, 6);
+    assert.deepEqual([owned(farm), farm.coins], [7, 19500]);
+  }
+  for (let n = 8; n <= 24; n++) assert.equal(owned(game.unlockPlot(a)), n);
+  assert.equal(game.unlockPlot(a, 23).coins, 11000);
+  for (const beyond of [undefined, 24, 25]) assert.throws(() => game.unlockPlot(a, beyond), (e: GameError) => e.status === 409);
+});
+
 test('farm tells the client the plot unlock price', () => {
   const { game } = setup();
   const a = id(game, game.register('Anna').token);
