@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import {
-  ANIMAL_BY_ID, ANIMAL_SLOTS, ANIMALS, CHEAPEST_SEED_PRICE, CROP_BY_ID, CROPS, PLOT_UNLOCK_PRICE, START_COINS, START_PLOTS, STEAL_MAX_SHARE,
-  STEAL_SLICE, TOTAL_PLOTS, levelForXp,
+  ANIMAL_BY_ID, ANIMAL_SLOTS, ANIMALS, CHEAPEST_SEED_PRICE, CROP_BY_ID, CROPS, DAILY_COINS, DAILY_STREAK_ENDS, DAILY_WAIT,
+  DOG_CATCH_CHANCE, DOG_PRICE, DOG_UNLOCK_LEVEL, MAX_WATERINGS, PHRASES, PHRASES_PER_HOUR, PLOT_UNLOCK_PRICE, START_COINS, START_PLOTS,
+  STEAL_MAX_SHARE, STEAL_SLICE, TOTAL_PLOTS, WATER_SHARE, WATER_XP_PER_DAY, levelForXp, type Crop,
 } from './catalog.ts';
 import { nameKey } from './db.ts';
+import { Journal } from './journal.ts';
 
 export class GameError extends Error {
   status: number;
@@ -14,8 +16,22 @@ export class GameError extends Error {
   }
 }
 
-interface UserRow { id: number; name: string; token: string; coins: number; xp: number; unlocked_plots: number }
-interface PlotRow { idx: number; crop_id: string | null; planted_at: number | null; stolen_share: number }
+interface UserRow {
+  id: number; name: string; token: string; coins: number; xp: number; unlocked_plots: number;
+  dog: number; daily_at: number | null; daily_day: number;
+}
+interface PlotRow { idx: number; crop_id: string | null; planted_at: number | null; stolen_share: number; waterings: number }
+
+// Waterings are counted for the current planting only, so a new planting starts from zero.
+const SELECT_PLOTS = `SELECT idx, crop_id, planted_at, stolen_share, (SELECT COUNT(*) FROM waterings w
+  WHERE w.plot_user_id = plots.user_id AND w.plot_idx = plots.idx AND w.planted_at = plots.planted_at) AS waterings
+  FROM plots WHERE user_id = ?`;
+
+const HOUR = 3600;
+const DAY = 24 * HOUR;
+
+/** What is left of a crop for its owner once `stolenShare` of it is gone. */
+const unitsLeft = (crop: Crop, stolenShare: number) => Math.floor(crop.yieldCount * (1 - stolenShare));
 
 // Control and invisible characters. U+FE0F is let through because phone keyboards add it to
 // emoji; like every invisible character it is ignored when names are compared.
@@ -24,10 +40,15 @@ const BAD_NAME_CHARS = /(?!\uFE0F)[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{DI}\u2
 export class Game {
   private db: DatabaseSync;
   private now: () => number;
+  private random: () => number;
+  private journal: Journal;
 
-  constructor(db: DatabaseSync, now: () => number = () => Math.floor(Date.now() / 1000)) {
+  /** `random` returns [0, 1), like Math.random; tests pass their own. */
+  constructor(db: DatabaseSync, now: () => number = () => Math.floor(Date.now() / 1000), random: () => number = Math.random) {
     this.db = db;
     this.now = now;
+    this.random = random;
+    this.journal = new Journal(db);
   }
 
   /** Runs `fn` as one transaction: either all of its writes land or none do. Does not nest. */
@@ -91,15 +112,20 @@ export class Game {
   }
 
   private plot(userId: number, idx: number): PlotRow {
-    const p = this.db.prepare('SELECT idx, crop_id, planted_at, stolen_share FROM plots WHERE user_id = ? AND idx = ?')
-      .get(userId, idx) as PlotRow | undefined;
+    const p = this.db.prepare(`${SELECT_PLOTS} AND idx = ?`).get(userId, idx) as PlotRow | undefined;
     if (!p) throw new GameError(400, 'bad plot');
     return p;
   }
 
+  /** When the crop is ripe, waterings included; null on an empty plot. */
+  private readyAt(p: PlotRow): number | null {
+    if (!p.crop_id || p.planted_at == null) return null;
+    return p.planted_at + Math.round(CROP_BY_ID.get(p.crop_id)!.growSeconds * (1 - WATER_SHARE * p.waterings));
+  }
+
   private ready(p: PlotRow): boolean {
-    if (!p.crop_id || p.planted_at == null) return false;
-    return this.now() >= p.planted_at + CROP_BY_ID.get(p.crop_id)!.growSeconds;
+    const readyAt = this.readyAt(p);
+    return readyAt !== null && this.now() >= readyAt;
   }
 
   /**
@@ -114,22 +140,30 @@ export class Game {
   }
 
   farm(userId: number) {
-    this.topUpForSeed(userId); // every reply with a farm comes through here, so nobody can get stuck
+    this.topUpForSeed(userId); // every reply with the player's own farm comes through here, so nobody can get stuck
     const u = this.user(userId);
-    const plots = (this.db.prepare('SELECT idx, crop_id, planted_at, stolen_share FROM plots WHERE user_id = ? ORDER BY idx')
-      .all(userId) as unknown as PlotRow[]).map((p) => ({
-        index: p.idx,
-        unlocked: p.idx < u.unlocked_plots,
-        cropId: p.crop_id,
-        plantedAt: p.planted_at,
-        readyAt: p.crop_id ? p.planted_at! + CROP_BY_ID.get(p.crop_id)!.growSeconds : null,
-        ready: this.ready(p),
-        stolenShare: p.stolen_share,
-      }));
     return {
-      id: u.id, name: u.name, coins: u.coins, xp: u.xp, level: levelForXp(u.xp), plots,
-      animals: this.animals(userId), animalSlots: ANIMAL_SLOTS,
-      plotUnlockPrice: PLOT_UNLOCK_PRICE, serverTime: this.now(),
+      ...this.publicFarm(u), plots: this.plots(u).map((p) => this.plotView(u, p)), coins: u.coins,
+      dogPrice: DOG_PRICE, dogUnlockLevel: DOG_UNLOCK_LEVEL, unreadEvents: this.journal.unread(userId), daily: this.daily(u),
+    };
+  }
+
+  /** The part of a farm that neighbours may see too. Anything private belongs in `farm`. */
+  private publicFarm(u: UserRow) {
+    return {
+      id: u.id, name: u.name, xp: u.xp, level: levelForXp(u.xp), dog: !!u.dog,
+      animals: this.animals(u.id), animalSlots: ANIMAL_SLOTS, plotUnlockPrice: PLOT_UNLOCK_PRICE, serverTime: this.now(),
+    };
+  }
+
+  private plots(u: UserRow): PlotRow[] {
+    return this.db.prepare(`${SELECT_PLOTS} ORDER BY idx`).all(u.id) as unknown as PlotRow[];
+  }
+
+  private plotView(u: UserRow, p: PlotRow) {
+    return {
+      index: p.idx, unlocked: p.idx < u.unlocked_plots, cropId: p.crop_id, plantedAt: p.planted_at,
+      readyAt: this.readyAt(p), ready: this.ready(p), stolenShare: p.stolen_share,
     };
   }
 
@@ -207,12 +241,12 @@ export class Game {
       if (!p.crop_id) throw new GameError(409, 'nothing planted');
       if (!this.ready(p)) throw new GameError(409, 'not ready');
       const crop = CROP_BY_ID.get(p.crop_id)!;
-      const remaining = Math.floor(crop.yieldCount * (1 - p.stolen_share));
-      const earned = remaining * crop.sellPrice;
+      const earned = unitsLeft(crop, p.stolen_share) * crop.sellPrice;
       this.db.prepare('UPDATE users SET coins = coins + ?, xp = xp + ? WHERE id = ?').run(earned, crop.xp, userId);
       this.db.prepare('UPDATE plots SET crop_id = NULL, planted_at = NULL, stolen_share = 0 WHERE user_id = ? AND idx = ?')
         .run(userId, idx);
       this.db.prepare('DELETE FROM steals WHERE plot_user_id = ? AND plot_idx = ?').run(userId, idx);
+      this.db.prepare('DELETE FROM waterings WHERE plot_user_id = ? AND plot_idx = ?').run(userId, idx);
       return { earned, xp: crop.xp, farm: this.farm(userId), levelUp: levelForXp(u.xp + crop.xp) > levelForXp(u.xp) };
     });
   }
@@ -223,28 +257,144 @@ export class Game {
       if (!this.areFriends(thiefId, ownerId)) throw new GameError(403, 'not friends');
       const p = this.plot(ownerId, idx);
       if (!p.crop_id || !this.ready(p)) throw new GameError(409, 'nothing to steal');
+      const crop = CROP_BY_ID.get(p.crop_id)!;
+      // Otherwise a newcomer with a rich friend would skip the whole early game in one visit.
+      if (levelForXp(this.user(thiefId).xp) < crop.unlockLevel) throw new GameError(403, 'level too low');
       const already = this.db.prepare('SELECT 1 FROM steals WHERE plot_user_id = ? AND plot_idx = ? AND planted_at = ? AND thief_id = ?')
         .get(ownerId, idx, p.planted_at, thiefId);
       if (already) throw new GameError(409, 'already stolen from this plot');
       if (p.stolen_share + STEAL_SLICE > STEAL_MAX_SHARE + 1e-9) throw new GameError(409, 'plot picked clean');
-      const crop = CROP_BY_ID.get(p.crop_id)!;
       const amount = Math.max(1, Math.floor(crop.yieldCount * STEAL_SLICE));
       const earned = amount * crop.sellPrice;
-      this.db.prepare('UPDATE plots SET stolen_share = stolen_share + ? WHERE user_id = ? AND idx = ?').run(STEAL_SLICE, ownerId, idx);
       this.db.prepare('INSERT INTO steals VALUES (?, ?, ?, ?)').run(ownerId, idx, p.planted_at, thiefId);
+      if (this.user(ownerId).dog && this.random() < DOG_CATCH_CHANCE) {
+        const fine = Math.min(earned, Math.max(0, this.user(thiefId).coins - CHEAPEST_SEED_PRICE));
+        this.db.prepare('UPDATE users SET coins = coins - ? WHERE id = ?').run(fine, thiefId);
+        this.db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(fine, ownerId);
+        this.journal.add(ownerId, 'caught', thiefId, this.now(), { cropId: crop.id, coins: fine });
+        return { amount: 0, earned: 0, xp: 0, caught: true, fine, farm: this.farm(thiefId) };
+      }
+      this.db.prepare('UPDATE plots SET stolen_share = stolen_share + ? WHERE user_id = ? AND idx = ?').run(STEAL_SLICE, ownerId, idx);
+      // Rounding down can cost the owner one unit more than the thief gets; the journal tells the owner's side.
+      const lost = unitsLeft(crop, p.stolen_share) - unitsLeft(crop, p.stolen_share + STEAL_SLICE);
+      this.journal.add(ownerId, 'steal', thiefId, this.now(), { cropId: crop.id, amount: lost, coins: lost * crop.sellPrice });
       const xp = Math.max(1, Math.floor(crop.xp / 5));
       this.db.prepare('UPDATE users SET coins = coins + ?, xp = xp + ? WHERE id = ?').run(earned, xp, thiefId);
-      return { amount, earned, xp, farm: this.farm(thiefId) };
+      return { amount, earned, xp, caught: false, fine: 0, farm: this.farm(thiefId) };
     });
   }
 
-  unlockPlot(userId: number) {
-    const u = this.user(userId);
-    if (u.unlocked_plots >= TOTAL_PLOTS) throw new GameError(409, 'all plots unlocked');
-    if (u.coins < PLOT_UNLOCK_PRICE) throw new GameError(402, 'not enough coins');
-    this.db.prepare('UPDATE users SET coins = coins - ?, unlocked_plots = unlocked_plots + 1 WHERE id = ?')
-      .run(PLOT_UNLOCK_PRICE, userId);
-    return this.farm(userId);
+  water(helperId: number, ownerId: number, idx: number) {
+    return this.tx(() => {
+      if (!this.areFriends(helperId, ownerId)) throw new GameError(403, 'not friends');
+      const p = this.plot(ownerId, idx);
+      if (!p.crop_id || this.ready(p)) throw new GameError(409, 'nothing to water');
+      if (this.wateredBy(helperId, ownerId).has(idx)) throw new GameError(409, 'already watered');
+      if (p.waterings >= MAX_WATERINGS) throw new GameError(409, 'watered enough');
+      this.db.prepare('INSERT INTO waterings VALUES (?, ?, ?, ?)').run(ownerId, idx, p.planted_at, helperId);
+      let xp = 0;
+      if (this.countRecent(helperId, 'water_xp', DAY) < WATER_XP_PER_DAY) {
+        const crop = CROP_BY_ID.get(p.crop_id)!;
+        // Any crop may be watered, but one the helper could not plant pays the minimum, as with stealing.
+        const known = levelForXp(this.user(helperId).xp) >= crop.unlockLevel;
+        xp = known ? Math.max(1, Math.floor(crop.xp / 10)) : 1;
+        this.db.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').run(xp, helperId);
+        this.addRecent(helperId, 'water_xp', ownerId);
+      }
+      this.journal.add(ownerId, 'water', helperId, this.now(), { cropId: p.crop_id });
+      return { xp, farm: this.friendFarm(helperId, ownerId) };
+    });
+  }
+
+  /** Plots of `ownerId` whose current planting this helper has watered. */
+  private wateredBy(helperId: number, ownerId: number): Set<number> {
+    const rows = this.db.prepare(`SELECT idx FROM plots JOIN waterings w ON w.plot_user_id = user_id AND w.plot_idx = idx
+      AND w.planted_at = plots.planted_at WHERE user_id = ? AND w.helper_id = ?`).all(ownerId, helperId) as { idx: number }[];
+    return new Set(rows.map((r) => r.idx));
+  }
+
+  /** How often the player did this within the last `seconds` (a day at most), to one player or to anyone. */
+  private countRecent(actorId: number, kind: string, seconds: number, targetId: number | null = null): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM recent_actions WHERE actor_id = ? AND kind = ? AND at > ? AND target_id = COALESCE(?, target_id)')
+      .get(actorId, kind, this.now() - seconds, targetId) as { n: number };
+    return row.n;
+  }
+
+  private addRecent(actorId: number, kind: string, targetId: number): void {
+    this.db.prepare('DELETE FROM recent_actions WHERE actor_id = ? AND at <= ?').run(actorId, this.now() - DAY); // no limit looks further back
+    this.db.prepare('INSERT INTO recent_actions VALUES (?, ?, ?, ?)').run(actorId, kind, targetId, this.now());
+  }
+
+  phrases() {
+    return PHRASES;
+  }
+
+  sendPhrase(userId: number, friendId: number, phraseId: string) {
+    return this.tx(() => {
+      if (!this.areFriends(userId, friendId)) throw new GameError(403, 'not friends');
+      if (!PHRASES.some((p) => p.id === phraseId)) throw new GameError(400, 'unknown phrase');
+      if (this.countRecent(userId, 'phrase', HOUR, friendId) >= PHRASES_PER_HOUR) throw new GameError(429, 'too many phrases');
+      this.addRecent(userId, 'phrase', friendId);
+      this.journal.add(friendId, 'phrase', userId, this.now(), { phraseId });
+      return { ok: true };
+    });
+  }
+
+  events(userId: number) {
+    return this.journal.list(userId);
+  }
+
+  readEvents(userId: number, upTo: number) {
+    return this.tx(() => {
+      this.journal.markRead(userId, upTo);
+      return { unreadEvents: this.journal.unread(userId) };
+    });
+  }
+
+  buyDog(userId: number) {
+    return this.tx(() => {
+      const u = this.user(userId);
+      if (u.dog) throw new GameError(409, 'already have a dog');
+      if (levelForXp(u.xp) < DOG_UNLOCK_LEVEL) throw new GameError(403, 'level too low');
+      if (u.coins < DOG_PRICE) throw new GameError(402, 'not enough coins');
+      this.db.prepare('UPDATE users SET coins = coins - ?, dog = 1 WHERE id = ?').run(DOG_PRICE, userId);
+      return this.farm(userId);
+    });
+  }
+
+  /** The next gift: which day of the week-long run it is, and from when it can be taken. */
+  private daily(u: UserRow) {
+    const now = this.now();
+    const nextAt = u.daily_at === null ? now : u.daily_at + DAILY_WAIT;
+    const missed = u.daily_at !== null && now - u.daily_at > DAILY_STREAK_ENDS;
+    const day = missed ? 1 : (u.daily_day % DAILY_COINS.length) + 1;
+    return { day, coins: DAILY_COINS[day - 1], available: now >= nextAt, nextAt };
+  }
+
+  claimDaily(userId: number) {
+    return this.tx(() => {
+      const { day, coins, available } = this.daily(this.user(userId));
+      if (!available) throw new GameError(409, 'gift not ready');
+      this.db.prepare('UPDATE users SET coins = coins + ?, daily_at = ?, daily_day = ? WHERE id = ?').run(coins, this.now(), day, userId);
+      return { coins, day, farm: this.farm(userId) };
+    });
+  }
+
+  /** `idx` says which plot is meant, so a retry after a lost reply does not buy one more. Old clients omit it. */
+  unlockPlot(userId: number, idx?: number) {
+    return this.tx(() => {
+      const u = this.user(userId);
+      if (idx !== undefined) {
+        if (idx < 0) throw new GameError(400, 'bad plot');
+        if (idx < u.unlocked_plots) return this.farm(userId);
+        if (idx > u.unlocked_plots) throw new GameError(409, 'not the next plot');
+      }
+      if (u.unlocked_plots >= TOTAL_PLOTS) throw new GameError(409, 'all plots unlocked');
+      if (u.coins < PLOT_UNLOCK_PRICE) throw new GameError(402, 'not enough coins');
+      this.db.prepare('UPDATE users SET coins = coins - ?, unlocked_plots = unlocked_plots + 1 WHERE id = ?')
+        .run(PLOT_UNLOCK_PRICE, userId);
+      return this.farm(userId);
+    });
   }
 
   areFriends(a: number, b: number): boolean {
@@ -276,11 +426,13 @@ export class Game {
     this.db.prepare('DELETE FROM friend_requests WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)').run(a, b, b, a);
   }
 
-  private befriend(a: number, b: number): void {
+  /** `userId` has just agreed to the request of `askerId`, who learns about it from the journal. */
+  private befriend(userId: number, askerId: number): void {
     const ins = this.db.prepare('INSERT OR IGNORE INTO friends VALUES (?, ?)');
-    ins.run(a, b);
-    ins.run(b, a);
-    this.deleteRequests(a, b);
+    ins.run(userId, askerId);
+    ins.run(askerId, userId);
+    this.deleteRequests(userId, askerId);
+    this.journal.add(askerId, 'friend', userId, this.now());
   }
 
   /** Requests waiting for this player's answer. */
@@ -321,6 +473,12 @@ export class Game {
 
   friendFarm(userId: number, friendId: number) {
     if (!this.areFriends(userId, friendId)) throw new GameError(403, 'not friends');
-    return this.farm(friendId);
+    const u = this.user(friendId);
+    const mine = this.wateredBy(userId, friendId);
+    return {
+      ...this.publicFarm(u),
+      coins: 0, // private, but released clients need the field
+      plots: this.plots(u).map((p) => ({ ...this.plotView(u, p), waterings: p.waterings, wateredByMe: mine.has(p.idx) })),
+    };
   }
 }

@@ -74,6 +74,38 @@ const MIGRATIONS: string[] = [
     to_id INTEGER NOT NULL REFERENCES users(id),
     PRIMARY KEY (from_id, to_id)
   )`,
+  // 5: neighbours update. "waterings" and "steals" are keyed by planting; "recent_actions" backs
+  // the hourly and daily limits, because the journal ("events") is trimmed and cannot be counted.
+  `ALTER TABLE users ADD COLUMN dog INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN events_read_to INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN daily_at INTEGER;
+  ALTER TABLE users ADD COLUMN daily_day INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    kind TEXT NOT NULL,
+    actor_id INTEGER NOT NULL REFERENCES users(id),
+    crop_id TEXT,
+    amount INTEGER,
+    coins INTEGER,
+    phrase_id TEXT,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX events_user ON events (user_id, id);
+  CREATE TABLE waterings (
+    plot_user_id INTEGER NOT NULL,
+    plot_idx INTEGER NOT NULL,
+    planted_at INTEGER NOT NULL,
+    helper_id INTEGER NOT NULL,
+    PRIMARY KEY (plot_user_id, plot_idx, planted_at, helper_id)
+  );
+  CREATE TABLE recent_actions (
+    actor_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    target_id INTEGER NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX recent_actions_actor ON recent_actions (actor_id, kind, at)`,
 ];
 
 function migrate(db: DatabaseSync): void {

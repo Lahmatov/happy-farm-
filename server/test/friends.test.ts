@@ -75,6 +75,9 @@ test('friendships made before requests existed survive the migration', () => {
   const anna = game.authenticate(game.register('Анна').token);
   const boris = game.authenticate(game.register('Борис').token);
   db.exec(`INSERT INTO friends VALUES (${anna}, ${boris}), (${boris}, ${anna});
+    DROP TABLE events; DROP TABLE waterings; DROP TABLE recent_actions;
+    ALTER TABLE users DROP COLUMN dog; ALTER TABLE users DROP COLUMN events_read_to;
+    ALTER TABLE users DROP COLUMN daily_at; ALTER TABLE users DROP COLUMN daily_day;
     DROP TABLE friend_requests; PRAGMA user_version = 3;`); // back to schema version 3
   db.close();
   db = openDb(path);

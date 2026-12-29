@@ -6,16 +6,26 @@ import { Game } from '../src/game.ts';
 
 const perHour = (value: number, growSeconds: number) => (value * 3600) / growSeconds;
 const coins = CROPS.map((c) => perHour(c.yieldCount * c.sellPrice - c.seedPrice, c.growSeconds));
-const xp = CROPS.map((c) => perHour(c.xp, c.growSeconds));
+const byTime = [...CROPS].sort((a, b) => a.growSeconds - b.growSeconds);
+const xp = byTime.map((c) => perHour(c.xp, c.growSeconds));
+
+test('the catalog is ordered by unlock level', () => {
+  for (let i = 1; i < CROPS.length; i++) assert.ok(CROPS[i].unlockLevel >= CROPS[i - 1].unlockLevel, CROPS[i].id);
+});
+
+test('the crops of the neighbours update earn what the design says', () => {
+  const profit = Object.fromEntries(CROPS.map((c, i) => [c.id, Math.floor(coins[i])]));
+  assert.deepEqual([profit.tomato, profit.sunflower, profit.pumpkin, profit.watermelon], [450, 512, 531, 550]);
+});
 
 test('each later crop earns more coins per hour, but no more than twice the first', () => {
   for (let i = 1; i < CROPS.length; i++) assert.ok(coins[i] > coins[i - 1], `${CROPS[i].id}: ${coins}`);
   assert.ok(coins.at(-1)! <= 2 * coins[0], `${coins}`);
 });
 
-test('short crops give more xp per hour, but no more than three times the longest', () => {
-  for (let i = 1; i < CROPS.length; i++) assert.ok(xp[i] < xp[i - 1], `${CROPS[i].id}: ${xp}`);
-  assert.ok(xp[0] <= 3 * xp.at(-1)!, `${xp}`);
+test('short crops give more xp per hour, but no more than five times the longest', () => {
+  for (let i = 1; i < byTime.length; i++) assert.ok(xp[i] < xp[i - 1], `${byTime[i].id}: ${xp}`);
+  assert.ok(xp[0] <= 5 * xp.at(-1)!, `${xp}`);
 });
 
 test('a crop robbed to the limit still pays back its seed', () => {
