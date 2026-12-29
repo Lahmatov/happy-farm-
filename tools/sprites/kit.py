@@ -13,7 +13,7 @@ import bpy  # must come first: it provides bmesh and mathutils
 import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
-from PIL import Image
+from PIL import Image, ImageFilter
 
 UP = math.cos(math.radians(30))  # sprite pixels (x10) per unit of height
 HALF = 6.2  # half diagonal of a tile
@@ -38,6 +38,7 @@ def reset(seed=1):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _mats = {}
     rnd.seed(seed)
+    ink_width()
     s = bpy.context.scene
     s.render.engine = 'CYCLES'
     s.cycles.samples = int(os.environ.get('SAMPLES', 96))
@@ -54,10 +55,10 @@ def reset(seed=1):
     s.world = w
     w.use_nodes = True
     w.node_tree.nodes['Background'].inputs[0].default_value = (0.78, 0.88, 1.0, 1)
-    w.node_tree.nodes['Background'].inputs[1].default_value = 0.62
+    w.node_tree.nodes['Background'].inputs[1].default_value = 0.75
     # Warm key light from the upper left: shadows fall to the right on every sprite.
-    _sun((-0.75, -0.42, 1.0), 3.3, (1.0, 0.93, 0.80), 9)
-    _sun((0.9, -0.8, 0.5), 0.45, (0.80, 0.88, 1.0), 60)
+    _sun((-0.75, -0.62, 1.05), 2.5, (1.0, 0.95, 0.84), 2)
+    _sun((0.9, -0.8, 0.5), 0.35, (0.80, 0.84, 1.0), 60)
 
 
 def _sun(frm, energy, color, angle):
@@ -85,9 +86,10 @@ def render(path, canvas=(128, 128), anchor=(64, 88), px=(512, 512)):
     s.render.filepath = path
     bpy.ops.render.render(write_still=True)
     clean_shadow(path)
+    ink(path, px[0] / canvas[0])
 
 
-def clean_shadow(path, floor=0.10):
+def clean_shadow(path, floor=0.16):
     """The shadow catcher leaves a faint veil everywhere; drop it so that shadows end softly."""
     im = np.asarray(Image.open(path).convert('RGBA')).astype(np.float32)
     a = im[..., 3] / 255
@@ -179,6 +181,33 @@ def mat(low, high=None, rough=0.55, coat=0.0, noise=0.0, scale=1.0, sss=0.0, rib
         link(out, mx.inputs['A'])
         mx.inputs['B'].default_value = rgb(rib)
         out = mx.outputs['Result']
+    if not metal and not glow:
+        t = n.new('ShaderNodeBsdfToon')
+        t.inputs['Size'].default_value, t.inputs['Smooth'].default_value = 0.78, 0.06
+        link(out, t.inputs['Color'])
+        d = n.new('ShaderNodeBsdfDiffuse')
+        link(out, d.inputs['Color'])
+        ms = n.new('ShaderNodeMixShader')
+        ms.inputs[0].default_value = 0.35
+        link(t.outputs[0], ms.inputs[1])
+        link(d.outputs[0], ms.inputs[2])
+        if coat:
+            g = n.new('ShaderNodeBsdfToon')
+            g.component = 'GLOSSY'
+            g.inputs['Size'].default_value, g.inputs['Smooth'].default_value = 0.12, 0.02
+            m2 = n.new('ShaderNodeMixShader')
+            m2.inputs[0].default_value = 0.10
+            link(ms.outputs[0], m2.inputs[1])
+            link(g.outputs[0], m2.inputs[2])
+            ms = m2
+        # A little own light keeps the shaded side coloured instead of black.
+        em = n.new('ShaderNodeEmission')
+        em.inputs['Strength'].default_value = 0.14
+        link(out, em.inputs['Color'])
+        add2 = n.new('ShaderNodeAddShader')
+        link(ms.outputs[0], add2.inputs[0])
+        link(em.outputs[0], add2.inputs[1])
+        link(add2.outputs[0], n['Material Output'].inputs['Surface'])
     link(out, b.inputs['Base Color'])
     if bump:
         bn = n.new('ShaderNodeBump')
@@ -333,3 +362,58 @@ def everything():
 def j(a):
     """Random jitter in -a..a."""
     return rnd.uniform(-a, a)
+
+
+
+# ------------------------------------------------------------------ ink lines
+
+INK = '#4a2a16'
+_ink = {'outer': 0.9, 'crease': 0.75}
+
+
+def ink_width(outer=0.9, crease=0.75):
+    """Call from a builder: contour width in sprite pixels and strength of the inner lines.
+    Zero switches a line off (soft ground has no contour). `reset` restores the defaults."""
+    _ink.update(outer=outer, crease=crease)
+
+
+def ink(path, k):
+    """Draws dark brown lines over a render: a thick one around the silhouette and thin ones at
+    creases, found in a second render that shows only the surface direction. `k` = pixels per unit."""
+    s = bpy.context.scene
+    m = bpy.data.materials.new('normals')
+    m.use_nodes = True
+    n, link = m.node_tree.nodes, m.node_tree.links.new
+    e, g, v = n.new('ShaderNodeEmission'), n.new('ShaderNodeNewGeometry'), n.new('ShaderNodeVectorMath')
+    v.operation = 'MULTIPLY_ADD'
+    v.inputs[1].default_value = v.inputs[2].default_value = (0.5, 0.5, 0.5)
+    link(g.outputs['Normal'], v.inputs[0])
+    link(v.outputs[0], e.inputs[0])
+    link(e.outputs[0], n['Material Output'].inputs['Surface'])
+    for o in everything():
+        if o.is_shadow_catcher:  # still hides what is under the ground
+            o.is_shadow_catcher, o.is_holdout = False, True
+    bpy.context.view_layer.material_override = m
+    s.cycles.samples, s.cycles.use_denoising = 16, False
+    s.render.filepath = path + '.normals.png'
+    bpy.ops.render.render(write_still=True)
+    nm = np.asarray(Image.open(s.render.filepath).convert('RGBA')).astype(np.float32) / 255
+    os.remove(s.render.filepath)
+
+    def filtered(x, f):
+        return np.asarray(Image.fromarray((np.clip(x, 0, 1) * 255).astype(np.uint8)).filter(f)).astype(np.float32) / 255
+
+    solid = nm[..., 3]
+    outer = np.zeros_like(solid)
+    if _ink['outer']:
+        outer = filtered(filtered(solid, ImageFilter.MaxFilter(2 * max(1, round(_ink['outer'] * k)) + 1)), ImageFilter.GaussianBlur(1.0))
+    nr = nm[..., :3] * solid[..., None]
+    edge = sum(np.abs(np.roll(nr, 1, ax) - np.roll(nr, -1, ax)).sum(-1) for ax in (0, 1))
+    crease = (filtered((edge - 0.75) * 1.6, ImageFilter.GaussianBlur(0.8)) * _ink['crease'] * solid)[..., None]
+    im = np.asarray(Image.open(path)).astype(np.float32) / 255
+    line = np.array([int(INK[i:i + 2], 16) for i in (1, 3, 5)]) / 255
+    behind = line * outer[..., None] + im[..., :3] * (1 - outer[..., None])
+    rgb_ = im[..., :3] * solid[..., None] + behind * (1 - solid[..., None])
+    rgb_ = rgb_ * (1 - 0.65 * crease) + line * 0.15 * crease
+    alpha = np.maximum(outer + im[..., 3] * (1 - outer), im[..., 3])
+    Image.fromarray((np.clip(np.dstack([rgb_, alpha]), 0, 1) * 255).round().astype(np.uint8), 'RGBA').save(path, optimize=True)

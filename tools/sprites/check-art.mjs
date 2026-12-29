@@ -15,9 +15,9 @@ const TILES = [
 const RATIO = {
   decor_tree: 224 / 164, decor_pine: 188 / 176, decor_bush: 116 / 76, decor_flowers: 92 / 60, decor_tuft: 52 / 28,
   decor_cow: 168 / 108, decor_chicken: 124 / 88, decor_barn: 224 / 164, decor_hay: 136 / 88, decor_pond: 188 / 112, decor_windmill: 184 / 164, decor_sails: 1,
-  decor_sunflowers: 128 / 96, decor_stones: 72 / 44, ground_grass: 1,
-  ...Object.fromEntries([...CROPS, 'egg', 'wool', 'milk'].map((k) => [`bubble_${k}`, 1])),
-  icon_coin: 1, icon_star: 1, fx_sparkle: 1,
+  decor_sunflowers: 128 / 96, decor_stones: 72 / 44, decor_house: 224 / 176, decor_fence: 96 / 72, decor_crate: 92 / 64, ground_grass: 1,
+  ...Object.fromEntries([...CROPS, 'egg', 'wool', 'milk'].flatMap((k) => [[`bubble_${k}`, 1], [`item_${k}`, 1]])),
+  icon_coin: 1, icon_star: 1, icon_friends: 1, icon_basket: 1, icon_lock: 1, icon_plus: 1, icon_unfriend: 1, fx_sparkle: 1,
 };
 // Slabs whose diamond centre (50%, 68.75%) must be painted.
 const SOLID = ['soil_dry', 'soil_wet', 'soil_locked', 'soil_locked_b', 'soil_locked_c', 'soil_next', 'pen'];

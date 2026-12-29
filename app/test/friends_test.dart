@@ -9,6 +9,7 @@ import 'package:happy_farm/src/friend_farm_screen.dart';
 import 'package:happy_farm/src/friends_screen.dart';
 import 'package:happy_farm/src/messages.dart';
 import 'package:happy_farm/src/models.dart';
+import 'package:happy_farm/src/widgets.dart';
 import 'helpers.dart';
 
 Map<String, dynamic> farmJson({bool ripe = false, int coins = 200}) => {
@@ -169,6 +170,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('at the largest text the name field has a line of its own', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpWidget(MaterialApp(theme: farmTheme(), home: FriendsScreen(api: FakeFriends(friends: ['Boris']).api)));
+    await pumpFrames(tester);
+    expect(tester.takeException(), isNull); // no overflow
+    expect(tester.getSize(find.byType(TextField)).width, greaterThan(250));
+    expect(tester.getTopLeft(find.widgetWithText(FilledButton, 'Добавить')).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byType(TextField)).dy));
+  });
+
   testWidgets('removing a neighbour asks first, and only then removes', (tester) async {
     final server = FakeFriends(friends: ['Boris', 'Clara']);
     await tester.pumpWidget(MaterialApp(home: FriendsScreen(api: server.api)));
@@ -225,7 +239,8 @@ void main() {
     await tester.tapAt(plotTap(tester, 1));
     await pumpFrames(tester);
     expect(stolen, isEmpty);
-    expect(find.text('Красть можно только созревший урожай'), findsOneWidget);
+    expect(find.text('Здесь ещё не созрело'), findsOneWidget);
+    expect(tester.getSize(find.text('Здесь ещё не созрело')).height, lessThan(30)); // one line
 
     // Plot 0 is ripe: steal. A double tap still steals once.
     await tester.tapAt(plotTap(tester, 0));

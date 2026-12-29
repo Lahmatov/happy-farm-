@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'src/api.dart';
 import 'src/farm_screen.dart';
 import 'src/login_screen.dart';
+import 'src/messages.dart';
 import 'src/models.dart';
 import 'src/notifications.dart';
 import 'src/widgets.dart';
@@ -56,18 +57,9 @@ class _HappyFarmAppState extends State<HappyFarmApp> {
           }
           if (snap.hasError) {
             return Scaffold(
-              body: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('${snap.error}'),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => setState(() => _start = _restoreSession()),
-                      child: const Text('Повторить'),
-                    ),
-                  ],
-                ),
+              body: RetryPanel(
+                text: snap.error is ApiException ? localize((snap.error! as ApiException).message) : '${snap.error}',
+                onRetry: () => setState(() => _start = _restoreSession()),
               ),
             );
           }

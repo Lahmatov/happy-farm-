@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'messages.dart';
-import 'widgets.dart';
 import 'models.dart';
+import 'palette.dart';
+import 'widgets.dart';
 
 class LoginScreen extends StatefulWidget {
   final ApiClient api;
@@ -59,51 +60,44 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           const DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF7CC8F2), Color(0xFFDDF4FF), Color(0xFFDDF4FF)], stops: [0, 0.45, 1]),
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Palette.sky, Palette.skyLight, Palette.skyLight], stops: [0, 0.45, 1]),
             ),
           ),
+          const CustomPaint(painter: _Clouds()),
           const ClipPath(
             clipper: _Hill(),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: Color(0xFF86C945),
+                color: Palette.meadow,
                 image: DecorationImage(image: AssetImage('assets/sprites/ground_grass.png'), repeat: ImageRepeat.repeat, scale: 2.4),
               ),
             ),
           ),
+          // Plants in the foreground close the lower corners.
+          const Positioned(left: -34, bottom: -6, child: SpriteThumb('decor_bush', size: 190)),
+          const Positioned(right: -52, bottom: -22, child: SpriteThumb('decor_flowers', size: 190)),
           SafeArea(
-            child: Center(
+            child: Align(
+              alignment: const Alignment(0, -0.3),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 360),
+                  constraints: const BoxConstraints(maxWidth: 420),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const _Title('Ферма 2007'),
-                      const SizedBox(
-                        width: 340,
-                        height: 250,
-                        child: Stack(
-                          clipBehavior: Clip.none, // the shadow of the tree reaches past the box
-                          children: [
-                            Positioned(right: -78, top: 0, child: SpriteThumb('decor_tree', size: 256)),
-                            Positioned(left: -8, top: 14, child: SpriteThumb('decor_barn', size: 226)),
-                            Positioned(left: 122, bottom: -58, child: SpriteThumb('decor_cow', size: 208)),
-                            Positioned(right: -28, bottom: -20, child: SpriteThumb('decor_chicken', size: 104)),
-                            Positioned(left: 26, bottom: -2, child: SpriteThumb('decor_sunflowers', size: 96)),
-                          ],
-                        ),
-                      ),
+                      const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: _Title('Ферма 2007')),
+                      const FittedBox(child: _Welcome()),
                       Container(
-                        padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+                        margin: const EdgeInsets.symmetric(horizontal: 20),
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
                         decoration: panel(radius: 24),
                         child: Column(
                           children: [
                             TextField(
                               controller: _name,
                               maxLength: 20,
-                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: ink),
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: Palette.ink),
                               decoration: InputDecoration(labelText: 'Имя фермера', errorText: _error),
                               onSubmitted: (_) => _busy ? null : _submit(),
                             ),
@@ -122,6 +116,56 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+}
+
+/// The farm in one picture. Shadows reach past the box.
+class _Welcome extends StatelessWidget {
+  const _Welcome();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+        width: 340,
+        height: 262,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(left: 96, top: -14, child: SpriteThumb('decor_pine', size: 176)),
+            Positioned(left: 132, top: 4, child: SpriteThumb('decor_pine', size: 150)),
+            Positioned(right: -84, top: 4, child: SpriteThumb('decor_tree', size: 262)),
+            Positioned(left: -8, top: 22, child: SpriteThumb('decor_barn', size: 236)),
+            Positioned(left: 112, bottom: -52, child: SpriteThumb('decor_cow', size: 226)),
+            Positioned(right: -36, bottom: -20, child: SpriteThumb('decor_chicken', size: 128)),
+            Positioned(left: 8, bottom: -6, child: SpriteThumb('decor_sunflowers', size: 120)),
+          ],
+        ),
+      );
+}
+
+/// Flat two-tone clouds, clear of the title.
+class _Clouds extends CustomPainter {
+  const _Clouds();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final (x, y, k) in const [(0.17, 0.075, 1.0), (0.80, 0.06, 1.1), (0.10, 0.30, 0.8), (0.93, 0.33, 0.7)]) {
+      for (final (color, shift) in const [(Color(0xFFCDEBFA), 5.0), (Palette.white, 0.0)]) {
+        final puffs = Path();
+        for (final (px, py, r) in const [(-34.0, 4.0, 15.0), (-14.0, -6.0, 21.0), (12.0, -3.0, 18.0), (32.0, 5.0, 13.0)]) {
+          puffs.addOval(Rect.fromCircle(center: Offset(px, py), radius: r));
+        }
+        puffs.addRRect(RRect.fromLTRBR(-48, 2, 45, 19, const Radius.circular(9)));
+        canvas
+          ..save()
+          ..translate(size.width * x, size.height * y + shift * k)
+          ..scale(k)
+          ..drawPath(puffs, Paint()..color = color)
+          ..restore();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Clouds old) => false;
 }
 
 /// The meadow on the horizon: everything below a gentle curve.
@@ -147,7 +191,7 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    TextStyle style(Paint? stroke) => TextStyle(fontSize: 52, fontWeight: FontWeight.w900, height: 1.15, foreground: stroke, color: stroke == null ? const Color(0xFFFFC928) : null);
+    TextStyle style(Paint? stroke) => TextStyle(fontSize: 52, fontWeight: FontWeight.w900, height: 1.15, foreground: stroke, color: stroke == null ? Palette.goldShade : null);
     Paint pen(Color c, double w) => Paint()
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round
@@ -158,8 +202,8 @@ class _Title extends StatelessWidget {
         padding: const EdgeInsets.all(8),
         child: Stack(
           children: [
-            ExcludeSemantics(child: Text(text, style: style(pen(const Color(0xFF7A4718), 15)))),
-            ExcludeSemantics(child: Text(text, style: style(pen(Colors.white, 7)))),
+            ExcludeSemantics(child: Text(text, style: style(pen(Palette.ink, 15)))),
+            ExcludeSemantics(child: Text(text, style: style(pen(Palette.cream, 7)))),
             Text(text, style: style(null)),
           ],
         ),

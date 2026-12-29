@@ -1,56 +1,73 @@
 import 'package:flutter/material.dart';
 
+import 'messages.dart';
 import 'models.dart';
+import 'palette.dart';
 
-const ink = Color(0xFF5B3A17);
-const cream = Color(0xFFFFF8E3);
-const wood = Color(0xFFB9783C);
-const leafGreen = Color(0xFF6CC83C);
+const _heavy = TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, color: Palette.ink);
 
-/// One look for every screen: rounded font, cream surfaces, wooden bars.
+/// One look for every screen: rounded font, cream surfaces, brown contours.
 ThemeData farmTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF4CA52A), surface: cream, onSurface: ink);
+  final scheme = ColorScheme.fromSeed(seedColor: Palette.leafShade, surface: Palette.cream, onSurface: Palette.ink, error: Palette.redShade);
+  OutlineInputBorder field(Color c, double w) => OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c, width: w));
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     fontFamily: 'Nunito',
-    scaffoldBackgroundColor: const Color(0xFFF6E9C6),
-    textTheme: ThemeData(fontFamily: 'Nunito', fontFamilyFallback: const ['.AppleSystemUIFont']).textTheme.apply(bodyColor: ink, displayColor: ink),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: wood,
-      foregroundColor: Colors.white,
-      titleTextStyle: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 21, color: Colors.white),
+    scaffoldBackgroundColor: Palette.meadow,
+    textTheme: ThemeData(fontFamily: 'Nunito', fontFamilyFallback: const ['.AppleSystemUIFont']).textTheme.apply(bodyColor: Palette.ink, displayColor: Palette.ink),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(color: Palette.leafShade),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Palette.white,
+      labelStyle: const TextStyle(fontWeight: FontWeight.w700, color: Palette.inkSoft),
+      enabledBorder: field(Palette.ink, 2),
+      focusedBorder: field(Palette.leafShade, 3),
+      errorBorder: field(Palette.redShade, 2),
+      focusedErrorBorder: field(Palette.redShade, 3),
+      errorStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Palette.redShade),
+      errorMaxLines: 3,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: const Color(0xFF4CA52A),
-        foregroundColor: Colors.white,
-        minimumSize: const Size(44, 44),
-        textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 16),
+        backgroundColor: Palette.leafShade,
+        foregroundColor: Palette.white,
+        disabledBackgroundColor: Palette.grey,
+        side: const BorderSide(color: Palette.ink, width: 2.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        minimumSize: const Size(48, 48),
+        textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 17),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: Palette.inkSoft,
+        minimumSize: const Size(48, 48),
+        textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 17),
       ),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: cream,
+      backgroundColor: Palette.cream,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: wood, width: 4),
+        side: BorderSide(color: Palette.ink, width: 3),
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: cream,
-      titleTextStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 22, color: ink),
-      contentTextStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w700, fontSize: 16, color: ink),
-      shape: RoundedRectangleBorder(side: const BorderSide(color: wood, width: 4), borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Palette.cream,
+      titleTextStyle: _heavy.copyWith(fontSize: 24),
+      contentTextStyle: _heavy.copyWith(fontWeight: FontWeight.w700, fontSize: 17),
+      shape: RoundedRectangleBorder(side: const BorderSide(color: Palette.ink, width: 3), borderRadius: BorderRadius.circular(26)),
     ),
   );
 }
 
-/// A floating cream panel with a wooden rim.
-BoxDecoration panel({double radius = 20}) => BoxDecoration(
-      gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFFFFCF0), Color(0xFFFFEFC4)]),
+/// A cream panel with a brown contour and a solid lower lip, like a cut-out board.
+BoxDecoration panel({double radius = 18, Color color = Palette.cream}) => BoxDecoration(
+      color: color,
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: wood, width: 3),
-      boxShadow: const [BoxShadow(color: Color(0x553A2208), blurRadius: 8, offset: Offset(0, 4))],
+      border: Border.all(color: Palette.ink, width: 2.5),
+      boxShadow: const [BoxShadow(color: Palette.ink, offset: Offset(0, 3))],
     );
 
 /// A sprite PNG shown as a list icon or HUD glyph.
@@ -71,34 +88,122 @@ class SpriteThumb extends StatelessWidget {
       );
 }
 
-class CoinPrice extends StatelessWidget {
-  final int amount;
-  const CoinPrice(this.amount, {super.key});
+/// Pictures drawn for a tile fill only the middle of their canvas; this shows that part.
+class TileThumb extends StatelessWidget {
+  final String name;
+  final double size;
+  const TileThumb(this.name, {super.key, required this.size});
 
   @override
-  Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('$amount', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-          const SizedBox(width: 4),
-          const SpriteThumb('icon_coin', size: 24),
-        ],
+  Widget build(BuildContext context) => ClipRect(
+        child: SizedBox.square(
+          dimension: size,
+          child: OverflowBox(
+            maxWidth: double.infinity,
+            maxHeight: double.infinity,
+            alignment: const Alignment(0, -0.1),
+            child: SpriteThumb(name, size: size * 1.16),
+          ),
+        ),
+      );
+}
+
+/// The meadow as a calm backdrop for screens without a farm.
+class Meadow extends StatelessWidget {
+  final Widget child;
+  const Meadow({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: const BoxDecoration(
+          color: Palette.meadow,
+          image: DecorationImage(image: AssetImage('assets/sprites/ground_grass.png'), repeat: ImageRepeat.repeat, scale: 2),
+        ),
+        child: child,
+      );
+}
+
+/// A number that counts up or down to its new value.
+class RollingNumber extends StatelessWidget {
+  final int value;
+  final TextStyle style;
+  const RollingNumber(this.value, {super.key, required this.style});
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(end: value.toDouble()),
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOut,
+        builder: (_, v, _) => Text('${v.round()}', style: style, maxLines: 1),
+      );
+}
+
+class ProgressPill extends StatelessWidget {
+  final double value;
+  final double height;
+  final Widget? child;
+  const ProgressPill(this.value, {super.key, this.height = 14, this.child});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: height,
+        decoration: BoxDecoration(color: Palette.creamShade, borderRadius: BorderRadius.circular(height), border: Border.all(color: Palette.ink, width: 2)),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: value),
+              duration: const Duration(milliseconds: 500),
+              curve: Curves.easeOut,
+              builder: (_, v, _) => FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: v,
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.5, 0.5], colors: [Palette.leaf, Palette.leafShade]),
+                  ),
+                ),
+              ),
+            ),
+            if (child != null) Center(child: child),
+          ],
+        ),
+      );
+}
+
+class LevelStar extends StatelessWidget {
+  final int level;
+  final double size;
+  const LevelStar(this.level, {super.key, this.size = 62});
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: size,
+        child: Stack(
+          alignment: const Alignment(0, 0.14),
+          children: [
+            SpriteThumb('icon_star', size: size),
+            Text('$level', textScaler: TextScaler.noScaling, style: _heavy.copyWith(color: Palette.white, fontSize: size * 0.36, height: 1.1, shadows: outline(Palette.ink))),
+          ],
+        ),
       );
 }
 
 /// Floating top panels: level star, name and XP bar on the left, coins on the right.
 class Hud extends StatelessWidget {
-  static const height = 62.0;
+  static const height = 60.0;
   final Farm farm;
   const Hud({super.key, required this.farm});
 
   @override
   Widget build(BuildContext context) {
     // The panel has a fixed height, so very large system text is capped here.
-    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.2, child: _row());
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.15, child: _row());
   }
 
   Widget _row() {
+    final xp = levelXp(farm.xp, farm.level);
     return SizedBox(
       height: height,
       child: Row(
@@ -108,38 +213,41 @@ class Hud extends StatelessWidget {
               alignment: Alignment.centerLeft,
               children: [
                 Container(
-                  height: 48,
+                  height: 52,
                   margin: const EdgeInsets.only(left: 22),
-                  padding: const EdgeInsets.fromLTRB(40, 3, 12, 6),
+                  padding: const EdgeInsets.fromLTRB(42, 2, 10, 5),
                   decoration: panel(),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(child: Text(farm.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: ink, fontWeight: FontWeight.w900, fontSize: 15, height: 1.2))),
-                      _XpBar(levelProgress(farm.xp, farm.level)),
+                      Flexible(child: Text(farm.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _heavy.copyWith(fontSize: 16, height: 1.25))),
+                      Semantics(
+                        label: 'Опыт: ${xp.have} из ${xp.need}',
+                        excludeSemantics: true,
+                        child: ProgressPill(
+                          key: ValueKey(farm.level), // a new level starts a new bar instead of running backwards
+                          levelProgress(farm.xp, farm.level),
+                          height: 19,
+                          child: FittedBox(child: Text('${xp.have} / ${xp.need}', style: _heavy.copyWith(fontSize: 12.5, height: 1.1, color: Palette.white, shadows: outline(Palette.ink, 1.1)))),
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                Stack(
-                  alignment: const Alignment(0, 0.12),
-                  children: [
-                    const SpriteThumb('icon_star', size: 62),
-                    Text('${farm.level}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 21, shadows: [Shadow(color: Color(0xFF2B6B14), blurRadius: 3), Shadow(color: Color(0xFF2B6B14), offset: Offset(0, 1.5))])),
-                  ],
-                ),
+                LevelStar(farm.level),
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Container(
-            height: 48,
-            padding: const EdgeInsets.fromLTRB(6, 0, 14, 0),
-            decoration: panel(radius: 24),
+            height: 52,
+            padding: const EdgeInsets.fromLTRB(6, 0, 12, 0),
+            decoration: panel(radius: 26),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const SpriteThumb('icon_coin', size: 34),
-              const SizedBox(width: 6),
-              Text('${farm.coins}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 19, color: ink)),
+              const SpriteThumb('icon_coin', size: 38),
+              const SizedBox(width: 5),
+              RollingNumber(farm.coins, style: _heavy.copyWith(fontSize: 22)),
             ]),
           ),
         ],
@@ -148,136 +256,222 @@ class Hud extends StatelessWidget {
   }
 }
 
-class _XpBar extends StatelessWidget {
-  final double value;
-  const _XpBar(this.value);
+enum ButtonTone {
+  green(Palette.leaf, Palette.leafShade),
+  gold(Palette.gold, Palette.goldShade),
+  grey(Palette.grey, Palette.greyShade);
 
-  @override
-  Widget build(BuildContext context) => Container(
-        height: 12,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(color: const Color(0xFFD9BE8C), borderRadius: BorderRadius.circular(6)),
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: value,
-          heightFactor: 1,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(4),
-              gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFB6EC62), Color(0xFF55B52B)]),
-            ),
-          ),
-        ),
-      );
+  final Color light, shade;
+  const ButtonTone(this.light, this.shade);
 }
 
-/// Chunky green button that sinks when pressed.
+/// Chunky button that sinks when pressed.
 class GameButton extends StatefulWidget {
   final String label;
-  final IconData? icon;
+  final String? sprite;
   final VoidCallback? onPressed;
   final bool busy;
-  const GameButton({super.key, required this.label, this.icon, required this.onPressed, this.busy = false});
+  final ButtonTone tone;
+
+  /// Number on a red disc in the corner; hidden when zero.
+  final int badge;
+  const GameButton({super.key, required this.label, this.sprite, required this.onPressed, this.busy = false, this.tone = ButtonTone.green, this.badge = 0});
 
   @override
   State<GameButton> createState() => _GameButtonState();
 }
 
 class _GameButtonState extends State<GameButton> {
+  static const _lip = 6.0;
   bool _down = false;
 
   @override
   Widget build(BuildContext context) {
     final on = widget.onPressed != null;
-    final sunk = _down && on;
-    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: _button(on, sunk));
-  }
-
-  Widget _button(bool on, bool sunk) {
-    return Semantics(
-      button: true,
-      enabled: on,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onPressed,
-        onTapDown: (_) => setState(() => _down = true),
-        onTapUp: (_) => setState(() => _down = false),
-        onTapCancel: () => setState(() => _down = false),
-        child: Container(
-          height: 54,
-          margin: EdgeInsets.only(top: sunk ? 4 : 0, bottom: sunk ? 0 : 4),
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(27),
-            border: Border.all(color: Colors.white, width: 3),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: on ? const [Color(0xFF9BE25A), Color(0xFF4FAF2A)] : const [Color(0xFFC9CDBB), Color(0xFFA5AA96)],
-            ),
-            boxShadow: [
-              BoxShadow(color: on ? const Color(0xFF357F1B) : const Color(0xFF7F846F), offset: Offset(0, sunk ? 0 : 5)),
-              const BoxShadow(color: Color(0x443A2208), blurRadius: 10, offset: Offset(0, 8)),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (widget.busy)
-                const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))
-              else ...[
-                if (widget.icon != null) ...[Icon(widget.icon, color: Colors.white, size: 26), const SizedBox(width: 8)],
-                Text(widget.label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19, shadows: [Shadow(color: Color(0xFF2B6B14), offset: Offset(0, 1.5))])),
-              ],
-            ],
-          ),
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.25,
+      child: Semantics(
+        button: true,
+        enabled: on,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          onTapDown: (_) => setState(() => _down = true),
+          onTapUp: (_) => setState(() => _down = false),
+          onTapCancel: () => setState(() => _down = false),
+          child: _face(on ? widget.tone : ButtonTone.grey, on && _down),
         ),
       ),
     );
   }
+
+  Widget _face(ButtonTone tone, bool sunk) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          height: 62,
+          padding: EdgeInsets.only(top: sunk ? _lip : 0, bottom: sunk ? 0 : _lip),
+          decoration: BoxDecoration(color: sunk ? null : tone.shade, borderRadius: BorderRadius.circular(22), border: Border.all(color: Palette.ink, width: 2.5)),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(color: tone.light, borderRadius: BorderRadius.circular(19)),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (widget.busy)
+                  const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 4, color: Palette.white))
+                else ...[
+                  if (widget.sprite != null) ...[SpriteThumb(widget.sprite!, size: 42), const SizedBox(width: 6)],
+                  Flexible(
+                    child: FittedBox(
+                      child: Text(widget.label, style: _heavy.copyWith(color: Palette.white, fontSize: 21, shadows: outline(Palette.ink))),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (widget.badge > 0)
+          Positioned(
+            right: -4,
+            top: -9,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 30),
+              height: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 7),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Palette.red, borderRadius: BorderRadius.circular(15), border: Border.all(color: Palette.ink, width: 2.5)),
+              child: Text('${widget.badge}', textScaler: TextScaler.noScaling, style: _heavy.copyWith(fontSize: 16, height: 1.1, color: Palette.white)),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
-/// A shop row: picture, name, details and price. Greyed out when it cannot be bought.
-class ShopTile extends StatelessWidget {
-  final String sprite;
-  final String title;
-  final String details;
-  final int price;
-  final bool enabled;
-  final VoidCallback onTap;
-  const ShopTile({super.key, required this.sprite, required this.title, required this.details, required this.price, required this.enabled, required this.onTap});
+/// Round button with a glyph, 48 pt.
+class RoundButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  const RoundButton({super.key, required this.icon, required this.tooltip, required this.onPressed});
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-        child: Opacity(
-          opacity: enabled ? 1 : 0.5,
-          child: Material(
-            color: Colors.white,
-            shape: RoundedRectangleBorder(side: const BorderSide(color: Color(0xFFE9D3A0), width: 2), borderRadius: BorderRadius.circular(18)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: enabled ? onTap : null,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 14, 6),
+  Widget build(BuildContext context) => Tooltip(
+        message: tooltip,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onPressed,
+          child: Semantics(
+            button: true,
+            child: Container(width: 48, height: 48, decoration: panel(radius: 24), child: Icon(icon, color: Palette.ink, size: 28)),
+          ),
+        ),
+      );
+}
+
+/// Title row of a full screen: back button and a panel with the name of the place.
+class ScreenTitle extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+  const ScreenTitle(this.title, {super.key, this.trailing});
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: Row(
+          children: [
+            RoundButton(icon: Icons.arrow_back_rounded, tooltip: 'Назад', onPressed: () => Navigator.maybePop(context)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Container(
+                height: 52,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: panel(),
                 child: Row(
                   children: [
-                    SpriteThumb(sprite, size: 60),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: ink)),
-                          Text(details, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Color(0xFF8A6A3E))),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    CoinPrice(price),
+                    Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _heavy.copyWith(fontSize: 21))),
+                    ?trailing,
                   ],
                 ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+/// Something went wrong: say what, offer to try again.
+class RetryPanel extends StatelessWidget {
+  final String text;
+  final VoidCallback onRetry;
+  const RetryPanel({super.key, required this.text, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Container(
+          margin: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(20),
+          decoration: panel(radius: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(text, textAlign: TextAlign.center, style: _heavy.copyWith(fontSize: 18)),
+              const SizedBox(height: 14),
+              FilledButton(onPressed: onRetry, child: const Text('Повторить')),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Speech card that points at a tile: what is there, how long it still takes.
+class TileInfo extends StatelessWidget {
+  static const width = 226.0;
+  static const height = 92.0; // at the usual text size, tail included
+  static const _tailHeight = 13.0;
+  final String sprite;
+  final String title;
+  final String text;
+  final double progress;
+
+  /// Where the tail is, from the left edge.
+  final double tail;
+
+  /// The card hangs below its tile and the tail points up.
+  final bool below;
+  const TileInfo({super.key, required this.sprite, required this.title, required this.text, required this.progress, required this.tail, this.below = false});
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: CustomPaint(
+            foregroundPainter: _Tail(tail, below),
+            child: Container(
+              width: width,
+              margin: EdgeInsets.only(top: below ? _tailHeight : 0, bottom: below ? 3 : _tailHeight),
+              padding: const EdgeInsets.fromLTRB(8, 7, 12, 10),
+              decoration: panel(),
+              child: Row(
+                children: [
+                  SpriteThumb(sprite, size: 44),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _heavy.copyWith(fontSize: 17, height: 1.2)),
+                        FittedBox(child: Text(text, style: _heavy.copyWith(fontWeight: FontWeight.w700, fontSize: 15, height: 1.2))),
+                        const SizedBox(height: 4),
+                        ProgressPill(progress),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -285,20 +479,193 @@ class ShopTile extends StatelessWidget {
       );
 }
 
-/// Bottom sheet with a title and a list of [ShopTile]s.
-Future<T?> showShop<T>(BuildContext context, String title, List<Widget> Function(BuildContext) tiles) => showModalBottomSheet<T>(
+class _Tail extends CustomPainter {
+  final double x;
+  final bool below;
+  const _Tail(this.x, this.below);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const h = TileInfo._tailHeight;
+    final at = x.clamp(28.0, size.width - 28);
+    // From the inner side of the panel's contour to the tip.
+    final (base, tip) = below ? (h + 2.5, 1.0) : (size.height - h - 2.5, size.height - 1);
+    final tail = Path()
+      ..moveTo(at - 12, base)
+      ..lineTo(at, tip)
+      ..lineTo(at + 12, base);
+    canvas
+      ..drawPath(tail, Paint()..color = Palette.cream)
+      ..drawPath(
+        tail,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..strokeJoin = StrokeJoin.round
+          ..color = Palette.ink,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_Tail old) => old.x != x || old.below != below;
+}
+
+/// A shop card: picture, name, what it brings, and the price on a button.
+class ShopTile extends StatelessWidget {
+  final String sprite;
+  final String title;
+  final int seconds;
+  final int income;
+  final int xp;
+  final int price;
+  final int unlockLevel;
+  final int level;
+  final int coins;
+  final VoidCallback onTap;
+  const ShopTile({
+    super.key,
+    required this.sprite,
+    required this.title,
+    required this.seconds,
+    required this.income,
+    required this.xp,
+    required this.price,
+    required this.unlockLevel,
+    required this.level,
+    required this.coins,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final locked = unlockLevel > level;
+    final enabled = !locked && price <= coins;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.4, // beside the picture and the price there is no room for more
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? onTap : null,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            padding: const EdgeInsets.fromLTRB(8, 8, 9, 8),
+            decoration: panel(color: locked ? Palette.creamShade : Palette.white),
+            child: Row(
+              children: [
+                Container(
+                  width: 66,
+                  height: 66,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: locked ? Palette.grey : Palette.meadow, borderRadius: BorderRadius.circular(14)),
+                  child: Opacity(opacity: locked ? 0.45 : 1, child: sprite.startsWith('animal_') ? TileThumb(sprite, size: 66) : SpriteThumb(sprite, size: 56)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: _heavy.copyWith(fontSize: 20, height: 1.2)),
+                      const SizedBox(height: 3),
+                      if (locked)
+                        Text('Откроется на уровне $unlockLevel', style: _heavy.copyWith(fontWeight: FontWeight.w700, fontSize: 15, color: Palette.inkSoft))
+                      else
+                        _facts(context),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (locked) const SpriteThumb('icon_lock', size: 40) else _PriceTag(price, enabled: enabled),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// One line; only enlarged system text may take more.
+  Widget _facts(BuildContext context) {
+    final facts = [
+      _fact(const Icon(Icons.schedule_rounded, size: 16, color: Palette.inkSoft), formatDuration(seconds)),
+      _fact(const SpriteThumb('icon_coin', size: 16), '+$income'),
+      _fact(const SpriteThumb('icon_star', size: 16), '+$xp'),
+    ];
+    if (MediaQuery.textScalerOf(context).scale(10) > 11) return Wrap(spacing: 7, runSpacing: 2, children: facts);
+    return FittedBox(fit: BoxFit.scaleDown, child: Row(spacing: 7, children: facts));
+  }
+
+  static Widget _fact(Widget icon, String text) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [icon, const SizedBox(width: 2), Text(text, style: _heavy.copyWith(fontSize: 14.5, color: Palette.inkSoft))],
+        ),
+      );
+}
+
+class _PriceTag extends StatelessWidget {
+  final int price;
+  final bool enabled;
+  const _PriceTag(this.price, {required this.enabled});
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.fromLTRB(5, 0, 7, 0),
+          decoration: panel(radius: 16, color: enabled ? Palette.leaf : Palette.grey),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SpriteThumb('icon_coin', size: 25),
+              const SizedBox(width: 3),
+              Text('$price', style: _heavy.copyWith(fontSize: 19, color: Palette.white, shadows: outline(Palette.ink))),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Bottom sheet with a title, the player's coins and a list of [ShopTile]s.
+Future<T?> showShop<T>(BuildContext context, String title, int coins, List<Widget> Function(BuildContext) tiles) => showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
       builder: (c) => SafeArea(
         top: false,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.75),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.72),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                child: Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 23, color: ink)),
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.4,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(title, style: _heavy.copyWith(fontSize: 25))),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 3,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Row(children: [
+                            const SpriteThumb('icon_coin', size: 30),
+                            const SizedBox(width: 5),
+                            Text('$coins', style: _heavy.copyWith(fontSize: 21)),
+                          ]),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               Flexible(child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: tiles(c))),
             ],

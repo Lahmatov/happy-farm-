@@ -1,7 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
-/// Isometric scene geometry, in "sprite pixels" (scale 1 = the 128x128 sprite canvases).
+import 'package:flutter/painting.dart';
+
+/// Geometry of the farmstead in scene units (1 unit = 1 sprite pixel = 1 pt at zoom 1).
 ///
 /// Every plot/pen sprite is a 128x128 canvas whose 2:1 tile diamond is centred at
 /// ([anchorX], [anchorY]); layers (soil, crop, pen, animal) are drawn at the same rect.
@@ -17,15 +18,23 @@ const animalSlots = 4;
 /// Isometric cell to the centre of its tile diamond.
 Offset cellCenter(double col, double row) => Offset((col - row) * tileHalfW, (col + row) * tileHalfH);
 
-/// Two fields of twelve plots (3x4 and 4x3) above and below the row of pens. A single 4x6 field
-/// is a wide diamond that leaves most of a portrait phone empty; this shape is taller, so tiles
-/// come out a quarter bigger.
-({int col, int row}) plotCell(int index) =>
-    index < 12 ? (col: index % 3, row: index ~/ 3) : (col: 5 + (index - 12) % 4, row: 5 + (index - 12) ~/ 4);
+/// Beds and pens stand apart, so that a tall crop or an animal does not cover its neighbour.
+const plotPitch = 1.1;
+const penPitch = 1.45;
 
-/// Pens stand in one horizontal row between the fields. Cells with the same col+row share a
-/// screen y, and neighbours are a full tile width apart, so no animal or bubble hides another.
-({int col, int row}) penCell(int slot) => (col: 2 + slot, row: 5 - slot);
+/// Two fields of 4 x 3 beds with the pens between them. Each field is filled column by column
+/// towards the viewer, so the plot for sale never has a crop in front of its sign.
+Offset plotScene(int index) {
+  final i = index % 12, lower = index >= 12;
+  final col = i < 6 ? i % 2 : 2 + (i - 6) ~/ 3, row = i < 6 ? i ~/ 2 : (i - 6) % 3;
+  return cellCenter(col * plotPitch + (lower ? 6.6 : 0), row * plotPitch + (lower ? 6.6 : 0));
+}
+
+/// Two beds that share an edge.
+bool areNeighbours(Offset a, Offset b) => ((a.dx - b.dx).abs() - tileHalfW * plotPitch).abs() < 1 && ((a.dy - b.dy).abs() - tileHalfH * plotPitch).abs() < 1;
+
+/// Pens stand in a row along the lane between the two fields.
+Offset penScene(int slot) => cellCenter(2.225 + slot * penPitch, 4.4);
 
 class DecorSpot {
   final String sprite;
@@ -37,12 +46,13 @@ class DecorSpot {
   // That ground point inside the sprite's own width x height.
   final double baseX;
   final double baseY;
-  const DecorSpot(this.sprite, this.x, this.y, this.width, this.height, this.baseX, this.baseY);
+  final double scale; // already applied to the sizes above
+  const DecorSpot(this.sprite, this.x, this.y, this.width, this.height, this.baseX, this.baseY, this.scale);
 
   Rect get rect => Rect.fromLTWH(x - baseX, y - baseY, width, height);
 }
 
-// Width, height and the ground point of each sprite: the canvas and anchor in tools/sprites/models.py.
+// Width, height and the ground point of each sprite: the canvas and anchor in tools/sprites.
 const _decorSizes = {
   'decor_tree': (224.0, 164.0, 70.0, 144.0),
   'decor_pine': (188.0, 176.0, 48.0, 150.0),
@@ -50,129 +60,166 @@ const _decorSizes = {
   'decor_flowers': (92.0, 60.0, 34.0, 44.0),
   'decor_tuft': (52.0, 28.0, 18.0, 20.0),
   'decor_barn': (224.0, 164.0, 90.0, 120.0),
+  'decor_house': (224.0, 176.0, 90.0, 130.0),
   'decor_hay': (136.0, 88.0, 46.0, 64.0),
   'decor_pond': (188.0, 112.0, 86.0, 66.0),
   'decor_windmill': (184.0, 164.0, 52.0, 140.0),
   'decor_sunflowers': (128.0, 96.0, 36.0, 82.0),
   'decor_stones': (72.0, 44.0, 28.0, 30.0),
+  'decor_fence': (96.0, 72.0, 40.0, 52.0),
+  'decor_crate': (92.0, 64.0, 36.0, 44.0),
 };
 
-DecorSpot _spot(String sprite, double x, double y) {
+DecorSpot _spot(String sprite, double x, double y, [double k = 1]) {
   final s = _decorSizes[sprite]!;
-  return DecorSpot(sprite, x, y, s.$1, s.$2, s.$3, s.$4);
+  return DecorSpot(sprite, x, y, s.$1 * k, s.$2 * k, s.$3 * k, s.$4 * k, k);
 }
 
-/// Hand-placed scenery in the corners the two fields leave free.
-final _landmarks = <DecorSpot>[
-  _spot('decor_barn', -158, -38),
-  _spot('decor_windmill', 172, -14),
-  _spot('decor_pine', 28, -78),
-  _spot('decor_pine', 76, -62),
-  _spot('decor_tree', -40, -104),
-  _spot('decor_bush', -222, 168),
-  _spot('decor_sunflowers', 216, 158),
-  _spot('decor_stones', -164, 292),
-  _spot('decor_flowers', -214, 312),
-  _spot('decor_bush', 196, 316),
-  _spot('decor_flowers', 128, 298),
-  _spot('decor_pond', -158, 494),
-  _spot('decor_hay', 196, 524),
+/// Buildings and props that frame the field and the pens.
+final _farmstead = <DecorSpot>[
+  _spot('decor_barn', -128, -24),
+  _spot('decor_windmill', -4, -60, 0.85),
+  _spot('decor_house', 122, -30),
+  _spot('decor_tree', -196, -128, 0.9),
+  _spot('decor_pine', 66, -152, 0.85),
+  _spot('decor_sunflowers', 366, 24, 0.9),
+  _spot('decor_bush', -262, 60, 0.9),
+  // A fence sprite is one tile edge long and runs along a column of cells.
+  for (final row in const [-0.85, 0.15]) _spot('decor_fence', cellCenter(4.5, row).dx, cellCenter(4.5, row).dy),
+  _spot('decor_pond', -176, 352),
+  _spot('decor_hay', 382, 252),
+  _spot('decor_stones', -250, 300),
 ];
 
+/// Groves on the outskirts: centre, main kind of tree and how many. Open meadow stays between them.
+const _groves = [
+  (-120.0, -262.0, 'decor_tree', 4),
+  (120.0, -262.0, 'decor_pine', 4),
+  (-330.0, -150.0, 'decor_pine', 5),
+  (330.0, -170.0, 'decor_tree', 5),
+  (0.0, -400.0, 'decor_pine', 6),
+  (-380.0, -380.0, 'decor_tree', 6),
+  (350.0, -400.0, 'decor_pine', 6),
+  (-370.0, 120.0, 'decor_tree', 5),
+  (390.0, 90.0, 'decor_pine', 5),
+  (-370.0, 430.0, 'decor_pine', 6),
+  (425.0, 400.0, 'decor_tree', 5),
+  (330.0, 740.0, 'decor_tree', 6),
+  (-280.0, 690.0, 'decor_tree', 6),
+  (30.0, 790.0, 'decor_pine', 6),
+  (-380.0, 930.0, 'decor_pine', 6),
+  (320.0, 970.0, 'decor_pine', 6),
+  (-100.0, 990.0, 'decor_tree', 5),
+];
+
+/// What grows on a plot nobody has bought yet. It is cleared away when the plot is next for sale.
+/// Only low plants: these plots lie in the middle of the opening view and behind its buttons.
+final Map<int, DecorSpot> wildPlots = {
+  for (final (i, sprite, k) in const [
+    (8, 'decor_flowers', 1.0),
+    (9, 'decor_tuft', 1.0),
+    (11, 'decor_flowers', 0.8),
+    (15, 'decor_tuft', 1.2),
+    (16, 'decor_tuft', 1.0),
+    (18, 'decor_tuft', 1.1),
+    (20, 'decor_tuft', 1.2),
+    (22, 'decor_bush', 0.8),
+  ])
+    i: _spot(sprite, plotScene(i).dx, plotScene(i).dy + 6, k),
+  10: _spot('decor_bush', 142, 158, 0.9), // clear of the price of plot 6
+  12: _spot('decor_crate', -62, 358, 0.8), // beside the pond until the second field opens
+};
+
 final List<Offset> tileCenters = [
-  for (var i = 0; i < plotCount; i++) cellCenter(plotCell(i).col.toDouble(), plotCell(i).row.toDouble()),
-  for (var s = 0; s < animalSlots; s++) cellCenter(penCell(s).col.toDouble(), penCell(s).row.toDouble()),
+  for (var i = 0; i < plotCount; i++) plotScene(i),
+  for (var s = 0; s < animalSlots; s++) penScene(s),
 ];
 
 /// True if scenery would stand on a tile, or stand in front of one and hide its middle.
 bool hidesTile(DecorSpot d) {
   // The right side of the canvas holds only the shadow.
-  final solid = Rect.fromLTRB(d.x - d.baseX, d.y - d.baseY, d.x + d.baseX, d.y + 4);
+  final solid = Rect.fromLTRB(d.x - d.baseX * 0.8, d.y - d.baseY * 0.9, d.x + d.baseX * 0.8, d.y + 4);
   return tileCenters.any((c) =>
       (d.x - c.dx).abs() / tileHalfW + (d.y - c.dy).abs() / tileHalfH < 1.05 ||
       (d.y > c.dy && solid.overlaps(Rect.fromCenter(center: c, width: tileHalfW, height: tileHalfH))));
 }
 
-/// Scenery, generated once and deterministically (same on every launch).
-/// Only what is on screen is ever drawn, so over-generating around the field is cheap.
+/// All scenery, the same on every launch.
+final List<DecorSpot> decor = _buildDecor();
+
 List<DecorSpot> _buildDecor() {
-  final spots = [..._landmarks];
-  final rnd = math.Random(11);
-  const stepX = 92.0, stepY = 74.0;
-  for (var gy = -760.0; gy < 1100; gy += stepY) {
-    for (var gx = -620.0; gx < 620; gx += stepX) {
-      if (rnd.nextDouble() < 0.12) continue; // leave gaps so it does not look like a grid
-      final r = rnd.nextDouble();
-      final kind = r < 0.20
-          ? 'decor_tree'
-          : r < 0.36
-              ? 'decor_pine'
-              : r < 0.54
-                  ? 'decor_bush'
-                  : r < 0.74
-                      ? 'decor_flowers'
-                      : r < 0.84
-                          ? 'decor_stones'
-                          : 'decor_tuft';
-      final spot = _spot(kind, gx + (rnd.nextDouble() - 0.5) * 50, gy + (rnd.nextDouble() - 0.5) * 36);
-      if (hidesTile(spot) || _landmarks.any((l) => l.rect.overlaps(spot.rect))) continue;
-      spots.add(spot);
+  final spots = [..._farmstead];
+  final rnd = math.Random(5);
+  for (final (x, y, kind, count) in _groves) {
+    for (var i = 0; i < count + 2; i++) {
+      // A sunflower spiral packs the trees evenly; two low plants close the front of the grove.
+      final low = i >= count;
+      final a = i * 2.4 + rnd.nextDouble() * 0.5, r = 44 * math.sqrt(i + 0.3);
+      final spot = low
+          ? _spot(i == count ? 'decor_bush' : 'decor_flowers', x + (i == count ? -56 : 40), y + 52 + rnd.nextDouble() * 14)
+          // Sizes differ and a stray tree of the other kind breaks the row.
+          : _spot(i == 2 ? 'decor_tree' : kind, x + math.cos(a) * r * 1.3, y + math.sin(a) * r * 0.66, 0.74 + 0.4 * rnd.nextDouble());
+      if (!hidesTile(spot) && !_farmstead.any((f) => f.rect.deflate(18).overlaps(spot.rect.deflate(18)))) spots.add(spot);
     }
   }
   return spots;
 }
 
-/// Maps scene units to the screen: uniform scale plus an offset, fitted and centred.
-class IsoLayout {
-  final double scale;
-  final Offset origin; // screen position of scene (0, 0)
+/// Trodden lanes as (col, row) polylines with a width in cells.
+const lanes = <(double, List<(double, double)>)>[
+  (0.68, [(-1.3, 0.7), (-1.3, 3.35), (4.95, 3.35), (4.95, -1.1), (2.2, -1.1)]),
+  (0.68, [(4.95, 3.35), (8.2, 3.35), (8.2, 5.5), (0.8, 5.5), (0.8, 3.35)]),
+  (0.68, [(8.2, 5.5), (12, 5.5)]),
+];
 
-  const IsoLayout._(this.scale, this.origin);
+/// Yards in front of the buildings: centre in scene units and radius across.
+const yards = [
+  (Offset(-130, -4), 72.0),
+  (Offset(124, -14), 78.0),
+  (Offset(-4, -56), 44.0),
+];
 
-  /// Plots and pens only. The scale is fitted to this, so scenery never shrinks the field.
-  static final Rect fieldBounds = _computeBounds();
+/// The part of the world the camera may show.
+const worldBounds = Rect.fromLTRB(-460, -480, 460, 1060);
 
-  static Rect _computeBounds() {
-    Rect? r;
-    void add(Rect x) => r = r == null ? x : r!.expandToInclude(x);
-    for (var i = 0; i < plotCount; i++) {
-      final c = plotCell(i);
-      add(_spriteRect(cellCenter(c.col.toDouble(), c.row.toDouble())));
-    }
-    for (var s = 0; s < animalSlots; s++) {
-      final c = penCell(s);
-      add(_spriteRect(cellCenter(c.col.toDouble(), c.row.toDouble())));
-    }
-    return r!;
-  }
+const maxZoom = 1.9;
 
-  static Rect _spriteRect(Offset center) =>
-      Rect.fromLTWH(center.dx - anchorX, center.dy - anchorY, spriteCanvas, spriteCanvas);
+/// Smallest target Apple allows is 44 pt; a tile diamond is a little larger than its picture.
+/// With the gap between beds this makes neighbours meet exactly.
+const tapGrow = plotPitch;
+const _minStartZoom = 44 / (2 * tileHalfH * tapGrow);
 
-  /// Fits the field into [width] x [height], centred between the panels that cover [top] and
-  /// [bottom] of the screen. Never zero or negative.
-  factory IsoLayout.fit(double width, double height, {double top = 0, double bottom = 0}) {
-    final b = fieldBounds;
-    final free = height - top - bottom;
-    final scale = math.max(0.01, math.min(width / b.width, free / b.height));
-    final origin = Offset(
-      (width - b.width * scale) / 2 - b.left * scale,
-      top + (free - b.height * scale) / 2 - b.top * scale,
-    );
-    return IsoLayout._(scale, origin);
-  }
+/// Zoomed out as far as the world still covers the whole [screen].
+double minZoom(Size screen) => math.max(0.55, math.max(screen.width / worldBounds.width, screen.height / worldBounds.height));
 
-  Offset toScreen(Offset scene) => origin + scene * scale;
+double clampZoom(double zoom, Size screen) => zoom.clamp(minZoom(screen), math.max(maxZoom, minZoom(screen)));
 
-  Offset plotCenter(int index) {
-    final c = plotCell(index);
-    return toScreen(cellCenter(c.col.toDouble(), c.row.toDouble()));
-  }
-
-  Offset penCenter(int slot) {
-    final c = penCell(slot);
-    return toScreen(cellCenter(c.col.toDouble(), c.row.toDouble()));
-  }
+/// Keeps the edge of the world outside the screen. [center] is the scene point in mid-screen.
+Offset clampCenter(Offset center, double zoom, Size screen) {
+  final halfW = math.min(worldBounds.width, screen.width / zoom) / 2, halfH = math.min(worldBounds.height, screen.height / zoom) / 2;
+  return Offset(
+    center.dx.clamp(worldBounds.left + halfW, worldBounds.right - halfW),
+    center.dy.clamp(worldBounds.top + halfH, worldBounds.bottom - halfH),
+  );
 }
 
-final List<DecorSpot> decor = _buildDecor();
+/// Bounds of the given plots and pens, with room for crops and bubbles above them.
+Rect tilesRect(Iterable<int> plots, int pens) {
+  final centers = [...plots.map(plotScene), for (var s = 0; s < pens; s++) penScene(s)];
+  if (centers.isEmpty) return Rect.fromCenter(center: penScene(1), width: 400, height: 400);
+  Rect tile(Offset c) => Rect.fromLTRB(c.dx - tileHalfW, c.dy - 78, c.dx + tileHalfW, c.dy + tileHalfH);
+  return centers.map(tile).reduce((a, b) => a.expandToInclude(b));
+}
+
+/// The barn, the house and the pens: the opening view never shows less than this.
+const homestead = Rect.fromLTRB(-200, -164, 200, 372);
+
+/// The opening view: [owned] and the [homestead] fill the part of the [screen] that the panels ([insets]) leave free.
+({double zoom, Offset center}) startView(Rect owned, Size screen, EdgeInsets insets) {
+  owned = owned.expandToInclude(homestead);
+  final free = insets.deflateRect(Offset.zero & screen);
+  final fit = math.min(screen.width / owned.width, free.height / owned.height);
+  final zoom = clampZoom(math.max(_minStartZoom, fit), screen);
+  final center = owned.center - (free.center - (Offset.zero & screen).center) / zoom;
+  return (zoom: zoom, center: clampCenter(center, zoom, screen));
+}

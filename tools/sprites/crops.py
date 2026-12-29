@@ -1,0 +1,292 @@
+"""Crops, four stages each: 0 sprout, 1 young, 2 nearly grown, 3 ripe.
+
+Every plant is built at the origin and then planted by `crop`. Leaves are few, broad and turned
+towards the camera, produce sits in front of them, so both read at phone size."""
+import math
+
+import bpy
+from mathutils import Matrix, Vector
+
+from kit import HALF, UP, ball, everything, group, iso, j, mat, mesh, rnd, shadow_catcher, tube
+from shapes import TAU, TILE
+from shapes import m_leaf as glossy_leaf
+
+VIEW = Vector((0, -UP, 0.5))  # towards the camera
+BED = 0.68  # height of the furrow crests above the turf
+
+# Tile coordinates on the crests of the three furrows (v = -0.278, 0, 0.278), see ground.soil.
+SPOTS = [(-0.12, -0.278), (-0.13, 0.278), (0.25, -0.24), (0.27, 0.25)]
+CORN_SPOTS = [(-0.20, -0.22), (-0.10, 0.278), (0.34, 0.0)]
+
+
+# ------------------------------------------------------------------ leaves
+
+def m_leaf(low, high, rib=None):
+    return glossy_leaf(low, high, rib, coat=0)
+
+
+def _swell(t, peak=1.0):
+    """0 at both ends of the leaf, 1 where t ** peak is a half."""
+    return max(0.0, math.sin(math.pi * t ** peak))
+
+
+def spoon(t):
+    return max(0.14 * (1 - t), _swell(t, 2.1) ** 0.75)
+
+
+def strap(t):
+    return min(1, 0.45 + 2.2 * t) * (1 - t ** 2.2)
+
+
+def oval(t):
+    return _swell(t, 0.85) ** 0.65 * (0.92 + 0.08 * abs(math.sin(3 * math.pi * t)))
+
+
+def feather(t):
+    return max(0.10 * (1 - t), _swell(t, 1.05) ** 0.7 * (0.38 + 0.62 * abs(math.sin(4 * math.pi * t)) ** 0.7))
+
+
+def blade(base, az, length, width, material, rise=1.2, droop=0.8, shape=spoon, fold=0.35, sweep=0.0, n=28, line='#2b5520'):
+    """A broad leaf whose face looks at the camera. It leaves `base` towards azimuth `az` at angle
+    `rise` and bends down by `droop`; `sweep` pulls the edges towards the tip (feathery lobes).
+    A slightly larger dark copy behind it draws the line where leaves overlap."""
+    out = Vector((math.cos(az), math.sin(az), 0))
+    p, side = Vector(base), Vector((1, 0, 0))
+    verts, back, uvs, faces, m = [], [], [], [], 6
+    for i in range(n + 1):
+        t = i / n
+        ang = rise - droop * t
+        d = out * math.cos(ang) + Vector((0, 0, math.sin(ang)))
+        turned = d.cross(VIEW)
+        if turned.length > 0.25:
+            side = (turned if turned.dot(side) >= 0 or i == 0 else -turned).normalized()
+        if i:
+            p = p + d * (length / n)
+        w = width * shape(t) + 0.015
+        for k in range(m + 1):
+            s = k / m * 2 - 1
+            verts.append(p + side * (s * w) + VIEW * (abs(s) * w * fold) + d * (abs(s) * w * sweep))
+            back.append(verts[-1] + side * s * 0.075 + d * (0.075 if i == n else 0) - VIEW * 0.07)
+            uvs.append((abs(s), t))
+    for i in range(n):
+        for k in range(m):
+            a = i * (m + 1) + k
+            faces.append((a, a + 1, a + m + 2, a + m + 1))
+    mesh(verts, faces, material, uvs)
+    mesh(back, faces, mat(line))
+    return p
+
+
+def frond(p, a, ln, material, rise=1.35, droop=0.9):
+    """Carrot leaf: one chunky feather with a few round lobes."""
+    blade(p, a, ln, ln * 0.24, material, rise, droop, feather, fold=0.2, sweep=0.55, n=48)
+
+
+def trefoil(p, a, size, material):
+    """Three round leaflets seen flat, pointing to the angle `a` on the screen (0 is right)."""
+    for da, k in ((1.3, 0.9), (-1.3, 0.9), (0, 1.0)):
+        blade(p, 0, size * k, size * 0.47 * k, material, a + da, 0.12, oval, fold=0.3)
+
+
+# ------------------------------------------------------------------ crops
+
+def m_young():
+    return m_leaf('#55b03a', '#bdeb62', rib='#def59a')
+
+
+def seedling(size, width, stem=0.7):
+    """Two fat seed leaves on a stem."""
+    m = m_young()
+    tube([(0, 0, 0), (0.05, 0, stem)], 0.13, m)
+    for a, k in ((0.25, 1.0), (math.pi - 0.1, 0.9)):
+        blade((0.03, 0, stem - 0.08), a, size * k, width, m, 0.95, 0.75, oval)
+
+
+def shine(p, r):
+    """The single highlight of a round fruit of radius `r`, at its upper left."""
+    d = Vector((-0.50, -0.68, 0.62)).normalized()
+    ball(Vector(p) + d * r * 0.93, (r * 0.17, r * 0.27, r * 0.10), mat('#ffe9e2', glow=0.4),
+         d.to_track_quat('Z', 'Y').to_euler(), seg=16)
+
+
+def radish(st, i):
+    if st == 0:
+        return seedling(1.45, 0.62)
+    m = m_leaf('#2f9438', '#9bdc4c', rib='#dcf5a0')
+    top = [0, 0, 0.4, 2.0][st]
+    if st == 2:
+        ball((0, 0, 0), (0.7, 0.7, 0.55), mat('#b80f35', '#ff3a52'))
+    if st == 3:
+        ball((0, 0, 0.95), (1.38, 1.38, 1.25), mat('#b80f35', '#ff3a52'))
+        shine((0, 0, 0.95), 1.3)
+    ln, w = [(2.1, 0.68), (3.0, 0.85), (2.75, 0.82)][st - 1]
+    fan = [(1.6, 1.45, 0.3, 1.0), (0.2, 1.0, 0.8, 0.95), (2.95, 1.05, 0.75, 1.0), (-0.6, 0.8, 1.3, 0.66), (-2.45, 0.8, 1.3, 0.7)]
+    for a, rise, droop, k in fan[:5 if st < 3 else 4]:
+        blade((0, 0, top), a + j(0.2), ln * k * rnd.uniform(0.85, 1.12), w * k, m, rise + j(0.12), droop, spoon)
+
+
+def wheat(st, i):
+    if st < 2:
+        m = m_young() if st == 0 else m_leaf('#4da637', '#b9e655')
+        ln, w, fan = [(1.75, 0.24, (-0.5, 0.02, 0.55)), (3.5, 0.30, (-0.62, -0.28, 0.0, 0.32, 0.68))][st]
+        for x in fan:
+            blade((x * 0.7, 0, 0), 0 if x > 0 else math.pi, ln * (1 - 0.4 * abs(x)) * rnd.uniform(0.92, 1.08), w, m,
+                  math.pi / 2 - abs(x) * 0.6, abs(x) * 1.2, strap)
+        return
+    ripe = st == 3
+    stalk = mat('#c98a22', '#f0c74a') if ripe else m_leaf('#4da637', '#b4dc50')
+    grain = mat('#eda01c', '#ffe25a') if ripe else mat('#8cc23c', '#d5ea6c')
+    k, h = (1.12, 1.95) if ripe else (0.8, 2.4)
+    for x, y, hh in ((0.05, 0.4, 1.0), (-0.8, 0, 0.85), (0.8, -0.1, 0.72)):
+        nod = x * 0.18 * h + j(0.1)
+        pts = [Vector((x * 0.5 + nod * t * t, y, h * hh * t)) for t in (0, 0.35, 0.7, 1)]
+        tube(pts, 0.13, stalk, seg=8)
+        blade(pts[1], 0 if x > 0 else math.pi, 1.7, 0.26, stalk, 1.0, 1.7, strap, line='#9a5f16' if ripe else '#2b5520')
+        ear(pts[-1], (pts[-1] - pts[-2]).normalized() + Vector((nod * 0.3, -0.1, 0)), k, grain)
+
+
+def ear(p, d, k, material):
+    """Heavy ear: fat grains in two rows with a third row on the front."""
+    d = d.normalized()
+    side = d.cross(VIEW).normalized()
+    for g in range(4):
+        c, s = p + d * (0.25 + 0.55 * g) * k, k * (1, 1.08, 1, 0.82)[g]
+        for sgn in (-1, 1):
+            axis = (d + side * sgn * 0.55).normalized()
+            ball(c + side * sgn * 0.33 * s, (0.29 * s, 0.29 * s, 0.46 * s), material, axis.to_track_quat('Z', 'Y').to_euler(), seg=14)
+        ball(c + VIEW * 0.25 * s + d * 0.27 * k, (0.25 * s, 0.25 * s, 0.42 * s), material, d.to_track_quat('Z', 'Y').to_euler(), seg=14)
+    ball(p + d * 2.5 * k, (0.24 * k, 0.24 * k, 0.48 * k), material, d.to_track_quat('Z', 'Y').to_euler(), seg=14)
+
+
+def carrot(st, i):
+    if st == 0:
+        seedling(1.35, 0.27, 0.55)
+        return frond((0, 0, 0.4), 1.6, 1.5, m_young(), 1.5, 0.1)
+    m = m_leaf('#2f9a3c', '#a6e04e')
+    orange = mat('#ee6209', '#ffa02e')
+    top = [0, 0, 0.35, 2.2][st]
+    if st == 2:
+        ball((0, 0, 0), (0.62, 0.62, 0.5), orange)
+    if st == 3:
+        tube([(0, 0, z) for z in (-0.6, 0.2, 0.9, 1.5, 1.9, 2.12, 2.2)], (0.45, 0.72, 0.98, 1.17, 1.10, 0.72, 0.05), orange, seg=28)
+        for z, r, a0, a1 in ((1.0, 1.02, -2.7, -1.7), (0.45, 0.83, -1.5, -0.55), (1.35, 1.13, -1.2, -0.4)):
+            tube([(math.cos(a) * r, math.sin(a) * r, z) for a in [a0 + (a1 - a0) * i / 8 for i in range(9)]], 0.055, mat('#c94a06'), seg=6)
+        shine((0, 0, 1.25), 1.15)
+    ln = [2.5, 3.5, 2.75][st - 1]
+    for a, rise, droop, k in ((1.6, 1.5, 0.15, 1.0), (0.1, 1.1, 0.5, 0.88), (3.05, 1.15, 0.5, 0.92)):
+        frond((0, 0, top), a, ln * k * rnd.uniform(0.95, 1.05), m, rise, droop)
+
+
+def berry(p, r, tilt=0.0):
+    """Strawberry with its centre at `p`: broad shoulders, blunt tip, leafy cap."""
+    p, before = Vector(p), set(everything())
+    prof = ((-1.25, 0.05), (-1.17, 0.27), (-0.9, 0.52), (-0.45, 0.80), (0.05, 0.98), (0.45, 0.98), (0.75, 0.78), (0.92, 0.40), (0.95, 0.05))
+    tube([(0, 0, z * r) for z, _ in prof], [w * r for _, w in prof], mat('#d3101f', '#ff4038'), seg=28)
+    seed = mat('#ffe07a')
+    for z, w, spots in ((0.42, 0.98, (-2.35, -1.57, -0.8)), (-0.02, 0.96, (-1.97, -1.17)), (-0.45, 0.80, (-2.4, -1.57, -0.74)), (-0.86, 0.55, (-1.95, -1.2))):
+        for a in spots:
+            ball((math.cos(a) * w * r, math.sin(a) * w * r, z * r), (r * 0.075, r * 0.075, r * 0.12), seed, seg=10)
+    cap = m_leaf('#3a9a34', '#a5dc4f')
+    for a in (0.2, 1.57, 2.94, -2.2, -0.94, -1.57):
+        blade((0, 0, r * 0.9), a, r * 0.95, r * 0.27, cap, 0.45, 1.3, oval, n=14)
+    _place(before, Matrix.Translation(p) @ Matrix.Rotation(tilt, 4, 'Y'))
+
+
+def flower(p, size):
+    """Strawberry blossom facing the viewer."""
+    p, right, up = Vector(p), Vector((1, 0, 0)), Vector((0, 0.5, UP))
+    rot = VIEW.to_track_quat('Z', 'Y').to_euler()
+    for i in range(5):
+        a = TAU * i / 5 + 0.3
+        ball(p + (right * math.cos(a) + up * math.sin(a)) * size * 0.55, (size * 0.42, size * 0.42, size * 0.15), mat('#fff6ea', '#ffffff'), rot, seg=14)
+    ball(p + VIEW * size * 0.12, size * 0.32, mat('#f0a21a', '#ffdc4e'), seg=14)
+
+
+def strawberry(st, i):
+    if st == 0:
+        m = m_young()
+        tube([(0, 0, 0), (0, 0, 0.6)], 0.13, m)
+        return trefoil((0, 0, 0.6), 1.45, 1.2, m)
+    m = m_leaf('#23813a', '#74c944', rib='#b9ea78')
+    size = [1.35, 1.5, 1.55][st - 1]
+    h = [1.6, 1.7, 2.0][st - 1]
+    for x, y, z, a in ((0.1, 0.5, h, 1.6), (0.95, 0.1, h * 0.6, 0.5), (-0.95, 0, h * 0.65, 2.55), (0.1, -0.7, h * 0.35, 1.35))[:3 if st == 1 else 4]:
+        tube([(0, 0, 0), (x * 0.5, y * 0.5, z * 0.7), (x, y, z)], 0.11, m)
+        trefoil((x, y, z), a + j(0.15), size * (0.85 if y < 0 else 1), m)
+    if st == 2:
+        flower((-0.75, -1.5, 1.5), 0.62)
+        flower((0.85, -1.1, 2.2), 0.55)
+    if st == 3:
+        for x, y, z, r, tilt in (((-0.95, -1.1, 1.9, 1.05, 0.2), (1.0, -1.4, 1.15, 0.98, -0.15)), ((-0.95, -1.4, 1.2, 1.0, 0.15), (0.95, -1.1, 1.95, 1.05, -0.2)))[i % 2]:
+            berry((x, y, z), r, tilt)
+
+
+def cob(p, d, size=1.0):
+    """Corn cob along direction `d`, its husk peeled open towards the camera."""
+    p, d = Vector(p), Vector(d).normalized()
+    a1 = d.cross(VIEW).normalized()
+    a2 = a1.cross(d)  # towards the camera
+    gold = mat('#f2a413', '#ffe04a')
+    length, radius, rows, around = 2.3 * size, 0.52 * size, 9, 10
+    for r in range(rows):
+        t = r / (rows - 1)
+        rad = radius * (1 - 0.62 * t ** 3.5)
+        for k in range(around):
+            a = TAU * (k + r % 2 * 0.5) / around
+            ball(p + d * t * length + (a1 * math.cos(a) + a2 * math.sin(a)) * rad, (0.19 * size,) * 3, gold, seg=12)
+    ball(p + d * length * 0.5, (radius, radius, length * 0.54), gold, d.to_track_quat('Z', 'Y').to_euler(), seg=20)
+    husk = m_leaf('#4fa83a', '#c4ea6a', rib='#e6f7ac')
+    tilt = math.atan2(d.x, d.z)
+    for x, ln, w, open_ in ((-0.9, 2.3, 0.50, 0.9), (0.9, 2.2, 0.50, 0.9), (0.0, 1.0, 0.55, 0.15)):
+        ang = math.pi / 2 - tilt
+        q = p + a1 * x * radius - d * 0.35 * size + a2 * radius * (1.0 if x == 0 else 0.3)
+        blade(q, 0 if x > 0 else math.pi, ln * size, w * size, husk, (ang if x > 0 else math.pi - ang) + 0.1, open_, oval, fold=-0.3)
+
+
+def corn(st, i):
+    if st == 0:
+        m = m_young()
+        for a, ln, rise, droop in ((1.6, 1.9, 1.5, 0.1), (0.1, 1.7, 1.25, 1.0), (3.05, 1.55, 1.2, 1.1)):
+            blade((0, 0, 0), a, ln, 0.36, m, rise, droop, strap)
+        return
+    h = [1.7, 3.6, 4.0][st - 1]
+    m = m_leaf('#2f9438', '#a0de4c', rib='#def5a0')
+    tube([(0, 0, 0), (0.06, 0, h * 0.5), (0, 0, h)], (0.32, 0.27, 0.16), mat('#5fae3a', '#aede5c'), seg=12)
+    ln, w = [(2.9, 0.55), (3.2, 0.56), (3.2, 0.56)][st - 1]
+    levels = [(0.15, 0.55, 0.9), (0.12, 0.34, 0.56, 0.78), (0.17, 0.3, 0.62, 0.82)][st - 1]
+    for n, z in enumerate(levels):
+        for a in (0.15 + j(0.25), math.pi + j(0.25)) if st > 1 and n in (0, 3) else (math.pi * (n % 2) + j(0.25),):
+            blade((0, 0, h * z), a, ln * (1 - 0.3 * z), w, m, 1.15 + j(0.15), 1.75 + j(0.3), strap, fold=0.45)
+    if st == 1:
+        blade((0, 0, h * 0.9), 1.6, 1.9, 0.36, m, 1.5, 0.2, strap)
+        return
+    tassel = mat('#d9962b', '#ffe07a') if st == 3 else mat('#93c348', '#dcea84')
+    for x in (-0.55, 0.0, 0.55):
+        tube([(0, 0, h - 0.1), (x * 0.45, 0, h + 0.85), (x, 0, h + 1.35 - 0.4 * abs(x))], (0.13, 0.19, 0.10), tassel, seg=8)
+    if st == 3:
+        lean, z = ((-0.15, 2.0), (-0.32, 1.5), (0.28, 1.5))[i]
+        cob((lean, -0.6, z), (lean, -0.12, 1), 1.32)
+    else:
+        blade((0.15, -0.35, 1.3), 0, 2.0, 0.5, m_young(), 1.2, 0.0, oval, fold=-0.5)
+
+
+# ------------------------------------------------------------------ planting
+
+def _place(before, matrix):
+    """Transforms everything built since the `before` snapshot."""
+    bpy.context.view_layer.update()
+    for o in set(everything()) - before:
+        o.matrix_world = matrix @ o.matrix_world
+
+
+def crop(build, st):
+    for i, (u, v) in enumerate(CORN_SPOTS if build is corn else SPOTS):
+        before = set(everything())
+        build(st, i)
+        lean = (0.03, -0.08, 0.09, -0.03)[i] + j(0.03)
+        _place(before, Matrix.Translation(iso(u, v)) @ Matrix.Rotation(lean, 4, 'Y') @ Matrix.Scale((0.95, 1.0, 0.93, 1.05)[i], 4))
+    group(everything(), (0, 0, BED))
+    shadow_catcher(HALF * 0.86).location.z = BED * 0.9
+
+
+SPRITES = {f'crop_{f.__name__}_{s}': (lambda f=f, s=s: crop(f, s), *TILE) for f in (radish, wheat, carrot, strawberry, corn) for s in range(4)}

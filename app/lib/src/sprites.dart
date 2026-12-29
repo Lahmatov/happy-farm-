@@ -17,8 +17,10 @@ class Sprites {
     for (final c in cropIds) 'bubble_$c',
     'bubble_egg', 'bubble_wool', 'bubble_milk',
     'decor_tree', 'decor_pine', 'decor_bush', 'decor_flowers', 'decor_tuft', 'decor_barn', 'decor_hay',
-    'decor_pond', 'decor_windmill', 'decor_sails', 'decor_sunflowers', 'decor_stones', 'ground_grass',
-    'icon_coin', 'icon_star', 'fx_sparkle',
+    'decor_pond', 'decor_windmill', 'decor_sails', 'decor_sunflowers', 'decor_stones', 'decor_house', 'decor_fence', 'decor_crate',
+    'ground_grass', 'icon_coin', 'icon_star', 'icon_friends', 'icon_basket', 'icon_lock', 'icon_plus', 'icon_unfriend',
+    for (final c in cropIds) 'item_$c',
+    'item_egg', 'item_wool', 'item_milk', 'fx_sparkle',
   ];
 
   final Map<String, ui.Image> _images;
@@ -30,11 +32,13 @@ class Sprites {
   static int cropStage(PlotStage stage, double progress) =>
       stage == PlotStage.ripe ? 3 : (progress * 3).floor().clamp(0, 2);
 
-  static String productBubble(String animalKind) => switch (animalKind) {
-        'chicken' => 'bubble_egg',
-        'sheep' => 'bubble_wool',
-        _ => 'bubble_milk',
+  static String _product(String animalKind) => switch (animalKind) {
+        'chicken' => 'egg',
+        'sheep' => 'wool',
+        _ => 'milk',
       };
+  static String productBubble(String animalKind) => 'bubble_${_product(animalKind)}';
+  static String productItem(String animalKind) => 'item_${_product(animalKind)}';
 
   static Future<Sprites>? _shared;
 

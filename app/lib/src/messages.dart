@@ -27,3 +27,10 @@ const _ru = {
 };
 
 String localize(String serverMessage) => _ru[serverMessage] ?? serverMessage;
+
+String formatDuration(int seconds) {
+  String two(int big, String a, int small, String b) => small == 0 ? '$big $a' : '$big $a $small $b';
+  if (seconds < 60) return '$seconds с';
+  if (seconds < 3600) return two(seconds ~/ 60, 'мин', seconds % 60, 'с');
+  return two(seconds ~/ 3600, 'ч', (seconds % 3600) ~/ 60, 'мин');
+}
