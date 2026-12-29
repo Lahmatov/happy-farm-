@@ -1,6 +1,6 @@
 # Sprite pipeline
 
-Every sprite is a small 3D model written as code (`models.py`) and rendered with Blender, used as a
+Every sprite is a small 3D model written as code and rendered with Blender, used as a
 Python module (`bpy`). The PNGs in `app/assets/sprites/` are committed, so building the app needs
 none of this.
 
@@ -16,7 +16,10 @@ node tools/sprites/check-art.mjs app/assets/sprites        # names, sizes, trans
 Then look at the game itself: `SCREENSHOT_DIR=/some/dir flutter test test/scene_test.dart` (in `app/`)
 writes the farm, the shop and the login screen.
 
-- `kit.py`: camera, light, materials and shapes. `models.py`: the sprites and the `SPRITES` table.
+- `kit.py`: camera, light, cartoon material and ink lines. `shapes.py`: palette and shared shapes.
+- `ground.py`, `crops.py`, `animals.py`, `scenery.py`, `icons.py`: the sprites, each with its own
+  `SPRITES` table; `models.py` joins them.
+- The look is defined in `docs/ART_BIBLE.md`. Read it before changing a sprite.
 
 ## Conventions (the Flutter side relies on them)
 
@@ -31,7 +34,7 @@ writes the farm, the shop and the login screen.
 - `decor_sails` is separate from `decor_windmill` because the game turns it.
 - `decor_cow` and `decor_chicken` are the pen animals with a full shadow, for the login screen.
 - `ground_grass` is a seamless texture and has no transparency.
-- Adding a sprite: write a function in `models.py`, add it to `SPRITES`, to `Sprites.names` in
+- Adding a sprite: write a function in its family file, add it to `SPRITES` there, to `Sprites.names` in
   `app/lib/src/sprites.dart` (a test decodes every name) and to `check-art.mjs`.
 - Adding a crop or animal also needs the server catalog entry.
 
