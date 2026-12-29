@@ -9,7 +9,7 @@ const _ru = {
   'nothing to steal': 'Красть пока нечего',
   'already stolen from this plot': 'Вы уже брали отсюда урожай',
   'plot picked clean': 'Тут уже всё растащили',
-  'not friends': 'Вы не друзья',
+  'not friends': 'Вы больше не соседи',
   'user not found': 'Игрок не найден',
   'cannot befriend yourself': 'Нельзя дружить с самим собой',
   'cannot steal from yourself': 'Нельзя красть у себя',
@@ -21,12 +21,26 @@ const _ru = {
   'bad slot': 'Нет такого загона',
   'slot busy': 'Загон занят',
   'no animal here': 'Здесь нет животного',
+  'already have a dog': 'Собака у вас уже есть',
+  'gift not ready': 'Подарок ещё не готов',
+  'nothing to water': 'Поливать здесь уже нечего',
+  'already watered': 'Вы уже полили эту грядку',
+  'watered enough': 'Этой грядке воды уже хватит',
+  'too many phrases': 'Слишком много сообщений. Попробуйте через час',
+  'unknown phrase': 'Нет такой фразы',
   'name taken': 'Это имя уже занято',
   'name must be 2-20 chars': 'Имя: от 2 до 20 символов',
   'name has invisible chars': 'В имени есть невидимые символы, уберите их',
 };
 
 String localize(String serverMessage) => _ru[serverMessage] ?? serverMessage;
+
+String formatAgo(int seconds) {
+  if (seconds < 60) return 'только что';
+  if (seconds < 3600) return '${seconds ~/ 60} мин назад';
+  if (seconds < 86400) return '${seconds ~/ 3600} ч назад';
+  return '${seconds ~/ 86400} дн. назад';
+}
 
 String formatDuration(int seconds) {
   String two(int big, String a, int small, String b) => small == 0 ? '$big $a' : '$big $a $small $b';

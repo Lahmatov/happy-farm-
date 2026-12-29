@@ -38,6 +38,24 @@ void _drawAlive(ui.Canvas canvas, ui.Image image, {double grow = 1, double squas
   canvas.restore();
 }
 
+/// Cream label with a contour and a lower lip.
+void drawPill(ui.Canvas canvas, Rect box, {Color color = Palette.cream}) {
+  final pill = RRect.fromRectAndRadius(box, Radius.circular(box.height / 2));
+  canvas
+    ..drawRRect(pill.shift(const Offset(0, 2)), _fill..color = Palette.ink)
+    ..drawRRect(pill, _fill..color = color)
+    ..drawRRect(pill, _line
+      ..color = Palette.ink
+      ..strokeWidth = 2);
+}
+
+/// A drop of water around [c].
+Path dropPath(Offset c, double r) => Path()
+  ..moveTo(c.dx, c.dy - r * 1.5)
+  ..quadraticBezierTo(c.dx + r * 1.1, c.dy - r * 0.1, c.dx + r * 0.8, c.dy + r * 0.4)
+  ..arcToPoint(Offset(c.dx - r * 0.8, c.dy + r * 0.4), radius: Radius.circular(r * 0.86))
+  ..quadraticBezierTo(c.dx - r * 1.1, c.dy - r * 0.1, c.dx, c.dy - r * 1.5);
+
 /// Base of plots and pens: a sprite canvas whose isometric diamond is the tap target.
 abstract class IsoTile extends PositionComponent with TapCallbacks {
   final FarmGame owner;
@@ -107,6 +125,30 @@ abstract class IsoTile extends PositionComponent with TapCallbacks {
       ..restore();
   }
 
+  TextPainter? _priceText;
+
+  /// Price tag; [at] is its centre, relative to the centre of the tile.
+  void drawPrice(ui.Canvas canvas, ui.Image coin, int price, Offset at) {
+    var text = _priceText;
+    if (text == null || text.plainText != '$price') {
+      text?.dispose();
+      text = _priceText = TextPainter(
+        text: TextSpan(text: '$price', style: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 16, color: Palette.ink)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+    }
+    final box = Rect.fromCenter(center: _anchor + at, width: text.width + 36, height: 24);
+    drawPill(canvas, box);
+    drawSprite(canvas, coin, Rect.fromLTWH(box.left + 5, box.top + 2, 20, 20));
+    text.paint(canvas, Offset(box.left + 28, box.center.dy - text.height / 2));
+  }
+
+  @override
+  void onRemove() {
+    _priceText?.dispose();
+    super.onRemove();
+  }
+
   /// A bubble that jumps like a ball: squashed when it lands.
   void drawBubble(ui.Canvas canvas, ui.Image image, double phase) {
     final h = math.sin(time * 2.6 + phase).abs();
@@ -126,7 +168,6 @@ class PlotComponent extends IsoTile {
   bool isNext = false;
   int price = 0;
   String? _cropSprite;
-  TextPainter? _priceText;
 
   PlotComponent(this.plot, FarmGame owner) : super(owner, plotScene(plot.index));
 
@@ -138,7 +179,8 @@ class PlotComponent extends IsoTile {
   @override
   Rect? get body => isNext ? const Rect.fromLTRB(34, 36, 106, 130) : null;
 
-  bool get isRipe => stageOf(plot, serverNow) == PlotStage.ripe;
+  /// Ripe and ours to take.
+  bool get isRipe => stageOf(plot, serverNow) == PlotStage.ripe && !owner.closedCrops.contains(plot.cropId);
 
   /// Neighbouring beds with the same ripe crop share one bubble; [FarmGame] picks the bed.
   bool leadsGroup = false;
@@ -183,10 +225,10 @@ class PlotComponent extends IsoTile {
       _cropSprite = name;
       pop();
     }
-    if (stage == PlotStage.ripe) drawGlow(canvas, plot.index.toDouble());
+    if (isRipe) drawGlow(canvas, plot.index.toDouble());
     // A light breeze that travels across the field.
     _drawAlive(canvas, sp[name], grow: 0.92 * popScale, lean: 0.03 * math.sin(time * 1.6 + plot.index * 0.7));
-    if (stage == PlotStage.ripe) {
+    if (isRipe) {
       final s = 26 * (0.75 + 0.25 * math.sin(time * 4 + plot.index));
       drawSprite(canvas, sp['fx_sparkle'], Rect.fromCenter(center: const Offset(40, 56), width: s, height: s));
     }
@@ -194,36 +236,37 @@ class PlotComponent extends IsoTile {
 
   @override
   void renderMarks(ui.Canvas canvas, Sprites sp) {
-    if (isNext) _drawPrice(canvas, sp['icon_coin']);
+    if (isNext) drawPrice(canvas, sp['icon_coin'], price, const Offset(6, 28)); // on the front rope
     if (hasBubble && Sprites.cropIds.contains(plot.cropId)) drawBubble(canvas, sp['bubble_${plot.cropId}'], plot.index.toDouble());
+    if (stageOf(plot, serverNow) == PlotStage.growing && !owner.isOwn) _drawWatering(canvas, sp['icon_water']);
   }
 
-  /// Price tag on the front rope of the plot for sale.
-  void _drawPrice(ui.Canvas canvas, ui.Image coin) {
-    var text = _priceText;
-    if (text == null || text.plainText != '$price') {
-      text?.dispose();
-      text = _priceText = TextPainter(
-        text: TextSpan(text: '$price', style: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 16, color: Palette.ink)),
-        textDirection: TextDirection.ltr,
-      )..layout();
+  /// On a neighbour's bed: a can where our help is welcome, a tick where we have helped.
+  void _drawWatering(ui.Canvas canvas, ui.Image can) {
+    if (plot.canWater) {
+      final at = _anchor.translate(0, 6 + 2 * math.sin(time * 2.6 + plot.index));
+      canvas
+        ..drawCircle(at.translate(0, 2), 17, _fill..color = Palette.ink)
+        ..drawCircle(at, 17, _fill..color = Palette.cream)
+        ..drawCircle(at, 16, _line
+          ..color = Palette.ink
+          ..strokeWidth = 2);
+      drawSprite(canvas, can, Rect.fromCenter(center: at, width: 27, height: 27));
+    } else if (plot.wateredByMe ?? false) {
+      final at = _anchor.translate(0, 20);
+      drawPill(canvas, Rect.fromCenter(center: at, width: 42, height: 22), color: Palette.leaf);
+      canvas
+        ..drawPath(dropPath(at.translate(-10, 1), 6), _fill..color = Palette.skyLight)
+        ..drawPath(
+          Path()
+            ..moveTo(at.dx, at.dy)
+            ..relativeLineTo(4, 4)
+            ..relativeLineTo(8, -8),
+          _line
+            ..color = Palette.white
+            ..strokeWidth = 3.5,
+        );
     }
-    final box = Rect.fromCenter(center: _anchor.translate(6, 28), width: text.width + 36, height: 24);
-    final pill = RRect.fromRectAndRadius(box, const Radius.circular(12));
-    canvas
-      ..drawRRect(pill.shift(const Offset(0, 2)), _fill..color = Palette.ink)
-      ..drawRRect(pill, _fill..color = Palette.cream)
-      ..drawRRect(pill, _line
-        ..color = Palette.ink
-        ..strokeWidth = 2);
-    drawSprite(canvas, coin, Rect.fromLTWH(box.left + 5, box.top + 2, 20, 20));
-    text.paint(canvas, Offset(box.left + 28, box.center.dy - text.height / 2));
-  }
-
-  @override
-  void onRemove() {
-    _priceText?.dispose();
-    super.onRemove();
   }
 }
 
@@ -304,6 +347,58 @@ class AnimalComponent extends IsoTile {
       ..drawRRect(RRect.fromRectAndRadius(r.inflate(2), const Radius.circular(h)), _fill..color = Palette.ink)
       ..drawRRect(RRect.fromRectAndRadius(r, round), _fill..color = Palette.creamShade)
       ..drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(r.left, r.top, math.max(h, w * value), h), round), _fill..color = Palette.leaf);
+  }
+}
+
+/// The kennel: for sale on our farm, or with a dog that watches over the beds.
+class DogComponent extends IsoTile {
+  bool owned = false;
+  int price = 0;
+  double _barkAt = double.negativeInfinity;
+
+  DogComponent(FarmGame owner) : super(owner, kennelScene);
+
+  void bark() => _barkAt = time;
+
+  @override
+  bool get tappable => owner.isOwn;
+
+  @override
+  Rect get body => Rect.fromLTRB(owned ? -20 : 26, 36, 96, 104);
+
+  @override
+  bool get hasBubble => false;
+
+  @override
+  Rect get bubble => Rect.fromCenter(center: const Offset(anchorX, 30), width: 40, height: 40);
+
+  @override
+  void act() => owner.onDogTap?.call();
+
+  @override
+  void render(ui.Canvas canvas) {
+    final sp = owner.sprites;
+    if (sp == null) return;
+    drawSprite(canvas, sp['doghouse'], _canvasRect);
+    if (!owned) return;
+    final barking = time - _barkAt < 1.2;
+    canvas
+      ..save()
+      ..translate(dogScene.dx - kennelScene.dx, dogScene.dy - kennelScene.dy);
+    _drawAlive(
+      canvas,
+      sp['dog'],
+      grow: popScale,
+      squash: 1 + 0.022 * math.sin(time * 2.4),
+      lean: 0.02 * math.sin(time * 6) * (0.5 + 0.5 * math.sin(time * 0.9)), // wags now and then
+      lift: barking ? 7 * math.sin(time * 16).abs() : 0,
+    );
+    canvas.restore();
+  }
+
+  @override
+  void renderMarks(ui.Canvas canvas, Sprites sp) {
+    if (!owned) drawPrice(canvas, sp['icon_coin'], price, const Offset(0, 12));
   }
 }
 
