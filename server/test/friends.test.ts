@@ -120,6 +120,48 @@ test('at most 20 requests wait for an answer; repeating one or being answered is
   assert.equal(game.requestFriend(boris, 'Сосед20').status, 'sent');
 });
 
+test('an unanswered request expires after 14 days everywhere, and can be sent again at once', () => {
+  const { game, anna, boris, advance } = setup();
+  game.requestFriend(boris, 'Анна');
+  advance(13 * DAY);
+  game.requestFriend(boris, 'Анна'); // repeating it does not prolong it
+  advance(DAY - 1);
+  assert.deepEqual(names(game.friendRequests(anna)), ['Борис']);
+  assert.equal(game.farm(anna).friendRequests, 1);
+  advance(1);
+  assert.deepEqual(game.friendRequests(anna), []);
+  assert.equal(game.farm(anna).friendRequests, 0);
+  assert.throws(() => game.acceptFriend(anna, boris), /no such request/);
+  assert.deepEqual(game.declineFriend(anna, boris), []); // a late refusal is not a refusal: no pause
+  assert.equal(game.requestFriend(boris, 'Анна').status, 'sent');
+  assert.equal(game.farm(anna).friendRequests, 1);
+  assert.deepEqual(names(game.acceptFriend(anna, boris)), ['Борис']);
+});
+
+test('an expired request can be replaced without a refusal, and is not consent to a later one', () => {
+  const { game, anna, boris, advance } = setup();
+  game.requestFriend(boris, 'Анна');
+  advance(14 * DAY);
+  assert.equal(game.requestFriend(anna, 'Борис').status, 'sent'); // his old request does not make them friends
+  assert.deepEqual(game.friends(anna), []);
+  game.declineFriend(boris, anna);
+  assert.equal(game.requestFriend(boris, 'Анна').status, 'sent'); // the old row is still there and does not get in the way
+  assert.deepEqual(names(game.friendRequests(anna)), ['Борис']);
+});
+
+test('expired requests free their places among the 20', () => {
+  const { game, boris, advance } = setup();
+  for (let i = 0; i <= 21; i++) game.register(`Сосед${i}`);
+  game.requestFriend(boris, 'Сосед0');
+  advance(DAY);
+  for (let i = 1; i < 20; i++) game.requestFriend(boris, `Сосед${i}`);
+  advance(13 * DAY - 1);
+  assert.throws(() => game.requestFriend(boris, 'Сосед20'), conflict('too many requests pending'));
+  advance(1);
+  assert.equal(game.requestFriend(boris, 'Сосед20').status, 'sent');
+  assert.throws(() => game.requestFriend(boris, 'Сосед21'), conflict('too many requests pending')); // only one place was free
+});
+
 test('the farm counts incoming requests only, and neighbours do not see the number', () => {
   const { game, anna, boris } = setup();
   const vera = game.authenticate(game.register('Вера').token);

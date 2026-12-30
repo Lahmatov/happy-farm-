@@ -108,6 +108,9 @@ const MIGRATIONS: string[] = [
   CREATE INDEX recent_actions_actor ON recent_actions (actor_id, kind, at)`,
   // 6: every GET /farm counts incoming requests; the primary key only helps with outgoing ones.
   'CREATE INDEX friend_requests_to ON friend_requests (to_id)',
+  // 7: requests expire. Nobody knows when the old ones were sent, so their time starts now.
+  `ALTER TABLE friend_requests ADD COLUMN at INTEGER NOT NULL DEFAULT 0;
+  UPDATE friend_requests SET at = unixepoch()`,
 ];
 
 function migrate(db: DatabaseSync): void {

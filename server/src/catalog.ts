@@ -39,6 +39,8 @@ export const STEAL_SLICE = 0.1;
 export const STEAL_XP_PER_DAY = 20;
 
 export const MAX_PENDING_REQUESTS = 20; // friend requests one player has sent and nobody answered yet
+// Otherwise a player with 20 ignored requests could never invite anyone again.
+export const REQUEST_EXPIRES = 14 * 24 * 3600;
 
 export const DOG_PRICE = 1000;
 export const DOG_UNLOCK_LEVEL = 3;

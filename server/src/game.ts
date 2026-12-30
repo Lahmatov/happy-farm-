@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import {
   ANIMAL_BY_ID, ANIMAL_SLOTS, ANIMALS, CHEAPEST_SEED_PRICE, CROP_BY_ID, CROPS, DAILY_COINS, DAILY_STREAK_ENDS, DAILY_WAIT,
-  DOG_CATCH_CHANCE, DOG_PRICE, DOG_UNLOCK_LEVEL, MAX_PENDING_REQUESTS, MAX_WATERINGS, PHRASES, PHRASES_PER_HOUR, PLOT_UNLOCK_PRICE, START_COINS, START_PLOTS,
+  DOG_CATCH_CHANCE, DOG_PRICE, DOG_UNLOCK_LEVEL, MAX_PENDING_REQUESTS, MAX_WATERINGS, PHRASES, PHRASES_PER_HOUR, PLOT_UNLOCK_PRICE, REQUEST_EXPIRES, START_COINS, START_PLOTS,
   STEAL_MAX_SHARE, STEAL_SLICE, STEAL_XP_PER_DAY, TOTAL_PLOTS, WATER_SHARE, WATER_XP_PER_DAY, levelForXp, type Crop,
 } from './catalog.ts';
 import { nameKey } from './db.ts';
@@ -425,18 +425,24 @@ export class Game {
       else if (!this.areFriends(userId, f.id) && !this.hasRequest(userId, f.id)) {
         if (this.countRecent(userId, 'declined', DAY, f.id) > 0) throw new GameError(409, 'asked recently');
         if (this.countRequests('from_id', userId) >= MAX_PENDING_REQUESTS) throw new GameError(409, 'too many requests pending');
-        this.db.prepare('INSERT INTO friend_requests VALUES (?, ?)').run(userId, f.id);
+        this.db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND at <= ?').run(userId, this.requestsSince());
+        this.db.prepare('INSERT INTO friend_requests VALUES (?, ?, ?)').run(userId, f.id, this.now());
       }
       return { status: this.areFriends(userId, f.id) ? 'friends' : 'sent', friends: this.friends(userId) };
     });
   }
 
+  /** Requests sent at this moment or earlier have expired: everywhere they count as absent. */
+  private requestsSince(): number {
+    return this.now() - REQUEST_EXPIRES;
+  }
+
   private hasRequest(fromId: number, toId: number): boolean {
-    return !!this.db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ?').get(fromId, toId);
+    return !!this.db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ? AND at > ?').get(fromId, toId, this.requestsSince());
   }
 
   private countRequests(side: 'from_id' | 'to_id', userId: number): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS n FROM friend_requests WHERE ${side} = ?`).get(userId) as { n: number }).n;
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM friend_requests WHERE ${side} = ? AND at > ?`).get(userId, this.requestsSince()) as { n: number }).n;
   }
 
   private deleteRequests(a: number, b: number): void {
@@ -454,7 +460,8 @@ export class Game {
 
   /** Requests waiting for this player's answer. */
   friendRequests(userId: number) {
-    return this.players('SELECT u.id, u.name, u.xp FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ORDER BY u.name', userId);
+    return this.players('SELECT u.id, u.name, u.xp FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? AND r.at > ? ORDER BY u.name',
+      userId, this.requestsSince());
   }
 
   acceptFriend(userId: number, fromId: number) {
@@ -468,9 +475,10 @@ export class Game {
 
   declineFriend(userId: number, fromId: number) {
     return this.tx(() => {
-      const { changes } = this.db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?').run(fromId, userId);
+      const waiting = this.hasRequest(fromId, userId);
+      this.db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?').run(fromId, userId);
       // Kept against the asker only: the player who declined may still invite them. A repeated decline changes nothing.
-      if (changes) this.addRecent(fromId, 'declined', userId);
+      if (waiting) this.addRecent(fromId, 'declined', userId);
       return this.friendRequests(userId);
     });
   }
@@ -488,8 +496,8 @@ export class Game {
     return this.players('SELECT u.id, u.name, u.xp FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.name', userId);
   }
 
-  private players(sql: string, userId: number) {
-    return this.db.prepare(sql).all(userId).map((r: any) => ({ id: r.id, name: r.name, level: levelForXp(r.xp) }));
+  private players(sql: string, ...params: number[]) {
+    return this.db.prepare(sql).all(...params).map((r: any) => ({ id: r.id, name: r.name, level: levelForXp(r.xp) }));
   }
 
   friendFarm(userId: number, friendId: number) {
