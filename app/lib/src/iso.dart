@@ -36,6 +36,10 @@ bool areNeighbours(Offset a, Offset b) => ((a.dx - b.dx).abs() - tileHalfW * plo
 /// Pens stand in a row along the lane between the two fields.
 Offset penScene(int slot) => cellCenter(2.225 + slot * penPitch, 4.4);
 
+/// The kennel stands between the lane of the pens and the pond; the dog sits to the left of it.
+const kennelScene = Offset(-46, 354);
+const dogScene = Offset(-102, 366);
+
 class DecorSpot {
   final String sprite;
   // Where the sprite touches the ground, in scene units.
@@ -86,7 +90,7 @@ final _farmstead = <DecorSpot>[
   _spot('decor_bush', -262, 60, 0.9),
   // A fence sprite is one tile edge long and runs along a column of cells.
   for (final row in const [-0.85, 0.15]) _spot('decor_fence', cellCenter(4.5, row).dx, cellCenter(4.5, row).dy),
-  _spot('decor_pond', -176, 352),
+  _spot('decor_pond', -206, 356),
   _spot('decor_hay', 382, 252),
   _spot('decor_stones', -250, 300),
 ];
@@ -116,9 +120,10 @@ const _groves = [
 /// Only low plants: these plots lie in the middle of the opening view and behind its buttons.
 final Map<int, DecorSpot> wildPlots = {
   for (final (i, sprite, k) in const [
-    (8, 'decor_flowers', 1.0),
+    (8, 'decor_crate', 0.85),
     (9, 'decor_tuft', 1.0),
     (11, 'decor_flowers', 0.8),
+    (12, 'decor_tuft', 1.0),
     (15, 'decor_tuft', 1.2),
     (16, 'decor_tuft', 1.0),
     (18, 'decor_tuft', 1.1),
@@ -127,12 +132,13 @@ final Map<int, DecorSpot> wildPlots = {
   ])
     i: _spot(sprite, plotScene(i).dx, plotScene(i).dy + 6, k),
   10: _spot('decor_bush', 142, 158, 0.9), // clear of the price of plot 6
-  12: _spot('decor_crate', -62, 358, 0.8), // beside the pond until the second field opens
 };
 
 final List<Offset> tileCenters = [
   for (var i = 0; i < plotCount; i++) plotScene(i),
   for (var s = 0; s < animalSlots; s++) penScene(s),
+  kennelScene,
+  dogScene,
 ];
 
 /// True if scenery would stand on a tile, or stand in front of one and hide its middle.
@@ -211,8 +217,8 @@ Rect tilesRect(Iterable<int> plots, int pens) {
   return centers.map(tile).reduce((a, b) => a.expandToInclude(b));
 }
 
-/// The barn, the house and the pens: the opening view never shows less than this.
-const homestead = Rect.fromLTRB(-200, -164, 200, 372);
+/// The barn, the house, the pens and the kennel: the opening view never shows less than this.
+const homestead = Rect.fromLTRB(-200, -164, 200, 384);
 
 /// The opening view: [owned] and the [homestead] fill the part of the [screen] that the panels ([insets]) leave free.
 ({double zoom, Offset center}) startView(Rect owned, Size screen, EdgeInsets insets) {

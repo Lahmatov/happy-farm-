@@ -241,6 +241,63 @@ def milk():
     shine(-0.62, 0.62, 0.13, 0.26, -0.8, 0.45)
 
 
+def tomato():
+    ball((0, 0, -0.35), (1.9, 0.95, 1.6), mat('#c4261c', '#ff5a36'), seg=64)
+    for a, ln, y in ((-1.75, 1.35, -0.85), (1.75, 1.35, -0.85), (-2.5, 1.2, -1.1), (2.5, 1.2, -1.1), (3.14, 0.95, -1.2)):
+        fat_leaf(0, 1.0, a, ln, 0.27, 0.25 if a > 0 else -0.25, y)
+    blob([(0, 0.95, 0.2), (0.05, 1.45, 0.17), (0.3, 1.85, 0.2)], mat(*GREEN), -1.2)
+    shine(-1.12, 0.15, 0.2, 0.38, -0.85)
+
+
+def sunflower():
+    blob([(0, 0, 0.2), (0.1, -1.4, 0.2), (0.0, -2.3, 0.22)], mat(*GREEN), 0.5)
+    fat_leaf(0.05, -2.05, -1.15, 1.75, 0.46, 0.4, 0.3)
+    fat_leaf(0.05, -2.05, 1.15, 1.75, 0.46, -0.4, 0.3)
+    petal = mat('#f59a12', '#ffd93a')
+    for ring, (n, ln, y) in enumerate(((7, 2.2, 0.2), (7, 2.1, -0.1))):
+        for i in range(n):
+            a = TAU * (i + ring / 2) / n
+            blob([(math.sin(a) * d, 0.75 + math.cos(a) * d, w) for d, w in ((0.6, 0.35), (ln * 0.68, 0.52), (ln * 0.95, 0.14))], petal, y, 0.4)
+    ball((0, -0.35, 0.75), (1.02, 0.4, 1.02), mat('#6b3a1a', '#9a5a2a'))
+    for i in range(7):
+        a = TAU * i / 6
+        d = 0.52 if i else 0
+        dot(math.sin(a) * d, 0.75 + math.cos(a) * d, 0.13, 0.13, paint('#d9964a'), -0.78 + 0.25 * d * d)
+
+
+def pumpkin():
+    rind = mat('#e0650a', '#ffa62e')
+    for x, w, h, y in ((1.42, 0.72, 1.12, 0.4), (0.78, 0.8, 1.36, 0.0), (0.0, 0.82, 1.45, -0.35)):
+        for side in (-1, 1) if x else (1,):
+            ball((x * side, y, -0.4), (w, 0.6, h), rind, (0, 0.1 * x * side, 0))
+    fat_leaf(0.15, 1.0, 1.25, 1.75, 0.5, 0.35, -0.3)
+    blob([(0, 0.85, 0.36), (-0.05, 1.35, 0.25), (-0.4, 1.85, 0.27)], mat('#5a8a2c', '#9cc04a'), -0.7)
+    shine(-0.98, 0.35, 0.17, 0.34, -0.72, 0.3)
+
+
+def half_disc(r, x, z, turn):
+    """Half circle with its flat side up, turned clockwise."""
+    pts = [(math.cos(a) * r, math.sin(a) * r) for a in [math.pi + math.pi * i / 40 for i in range(41)]]
+    c, s = math.cos(turn), math.sin(turn)
+    return [(x + px * c + pz * s, z - px * s + pz * c) for px, pz in pts]
+
+
+def watermelon():
+    rx, rz = 1.95, 1.75
+    ball((-0.35, 0.8, 0.45), (rx, 1.2, rz), mat('#58a834', '#9bdc52'))
+    for lon in (-1.15, -0.58, 0.0, 0.58, 1.15):
+        at = lambda t: (-0.35 + math.sin(lon) * math.cos(t) * rx, 0.8 - math.cos(lon) * math.cos(t) * 1.2, 0.45 + math.sin(t) * rz)
+        ts = [-1.35 + 2.7 * i / 24 for i in range(25)]
+        plain(tube([at(t) for t in ts], [0.03 + math.cos(t) * (0.17 + 0.05 * math.sin(9 * t)) for t in ts], mat('#1f6b2c', '#2f8a35')))
+    blob([(-0.35, 2.1, 0.14), (-0.3, 2.45, 0.13), (0.0, 2.65, 0.14)], mat(*GREEN), 0.6)
+    x, z, turn = 0.45, -0.25, -0.22
+    prism(half_disc(2.1, x, z, turn), 0.5, mat('#2f8a2b', '#4fae35'), 0.1, -1.2)
+    plain(prism(half_disc(1.83, x, z, turn), 0.5, paint('#e9f5b4'), 0.03, -1.26))
+    plain(prism(half_disc(1.65, x, z, turn), 0.5, mat('#e02c34', '#ff5a52'), 0.03, -1.34))
+    for sx, sz in ((-0.95, -0.42), (-0.32, -0.5), (0.32, -0.5), (0.95, -0.42), (0.0, -1.08)):
+        dot(x + sx * math.cos(turn) + sz * math.sin(turn), z - sx * math.sin(turn) + sz * math.cos(turn), 0.11, 0.18, paint(INK), -1.62, sx * 0.4)
+
+
 # item, clockwise tilt, size, shift inside the disc
 BUBBLES = {
     'radish': (radish, 0.35, 1.06, (0.0, -0.45)),
@@ -251,6 +308,10 @@ BUBBLES = {
     'egg': (egg, 0.1, 1.05, (0, 0)),
     'wool': (wool, -0.05, 1.12, (-0.12, 0.02)),
     'milk': (milk, 0.2, 1.05, (0, 0)),
+    'tomato': (tomato, 0.15, 1.12, (0, 0)),
+    'sunflower': (sunflower, 0.12, 0.98, (0, -0.33)),
+    'pumpkin': (pumpkin, -0.08, 1.05, (0, 0)),
+    'watermelon': (watermelon, 0, 0.96, (0.02, -0.12)),
 }
 
 
@@ -419,6 +480,77 @@ def plus():
     front()
 
 
+def journal():
+    prism([(2.55, -1.75), (2.55, 1.7), (0, 1.55), (-2.55, 1.7), (-2.55, -1.75), (0, -2.0)], 0.4, mat('#b8322a', '#e8543f'), 0.12, 0.5)
+    paper, line = mat('#dcc9a0', '#f6ead0'), paint('#c9a877')
+    for s in (-1, 1):  # pages rise from the spine and fall to the edge
+        top = [(s * 2.3 * t, 1.55 + 0.38 * math.sin(math.pi * t ** 0.7)) for t in [i / 12 for i in range(13)]]
+        page = top + [(x, z - 3.25) for x, z in top[::-1]]
+        prism(page if s < 0 else page[::-1], 0.4, paper, 0.05, 0.0)
+    for z in (0.95, 0.35, -0.25, -0.85):
+        stroke([(0.45, z + 0.12), (1.1, z + 0.2), (1.9, z)], 0.07, line, -0.24)
+    blob([(-1.15, -0.95, 0.1), (-1.15, 0.2, 0.1)], mat(*GREEN), -0.3)
+    for s in (-1, 1):
+        fat_leaf(-1.15, 0.1, 0.8 * s, 1.05, 0.3, 0.3 * s, -0.35)
+    before = set(everything())
+    prism([(0.3, -1.15), (0.3, 1.6), (-0.3, 1.6), (-0.3, -1.15)], 0.5, mat(*GOLD), 0.12)
+    prism([(0.3, 1.6), (0.3, 2.1), (-0.3, 2.1), (-0.3, 1.6)], 0.5, mat('#e0607a', '#ff94a4'), 0.12)
+    prism([(0.3, -1.15), (-0.3, -1.15), (-0.07, -1.85), (0.07, -1.85)], 0.5, mat('#eec79a', '#ffe6c2'), 0.05)
+    dot(0, -1.75, 0.09, 0.15, paint(INK), -0.4)
+    place([o for o in everything() if o not in before], 1.3, -0.65, 0.95, 0.65, -1.0)
+    outline(everything())
+    front()
+
+
+def gift():
+    red, gold = mat('#c22a22', '#f0604a'), mat(*GOLD)
+    prism([(2.0, 0.3), (-2.0, 0.3), (-1.85, -2.5), (1.85, -2.5)], 1.2, red, 0.2, 0)
+    prism([(0.42, 0.3), (-0.42, 0.3), (-0.42, -2.5), (0.42, -2.5)], 0.3, gold, 0.05, -0.55)
+    prism([(2.3, 0.75), (-2.3, 0.75), (-2.3, -0.3), (2.3, -0.3)], 1.2, red, 0.2, -0.5)
+    prism([(0.48, 0.75), (-0.48, 0.75), (-0.48, -0.3), (0.48, -0.3)], 0.3, gold, 0.05, -1.05)
+    for s in (-1, 1):
+        blob([(0.2 * s, 0.95, 0.2), (0.95 * s, 1.55, 0.52), (1.5 * s, 1.6, 0.5), (1.75 * s, 1.3, 0.3)], gold, -0.8, 0.5)
+        plain(blob([(0.8 * s, 1.35, 0.1), (1.2 * s, 1.48, 0.2), (1.45 * s, 1.42, 0.12)], mat('#c97a0c'), -1.05, 0.3))
+    ball((0, -1.2, 1.05), (0.48, 0.35, 0.45), gold)
+    place(everything(), 0, 0.2, 1.05, -0.07)
+    outline(everything())
+    front()
+
+
+def water():
+    blue, light = mat('#2470c0', '#5db4f5'), mat('#4a9ee4', '#9ad6ff')
+    blob([(1.4, 0.95, 0.2), (2.35, 0.7, 0.2), (2.45, -0.5, 0.2), (1.55, -1.35, 0.2)], light, 0.3)
+    blob([(-0.55, 1.1, 0.19), (-0.1, 2.05, 0.19), (0.75, 2.2, 0.19), (1.35, 1.2, 0.19)], light, 0.4)
+    blob([(-0.3, -1.1, 0.4), (-1.2, -0.3, 0.32), (-1.85, 0.75, 0.25)], blue, 0.2)
+    before = set(everything())
+    blob([(-0.62, 0, 0.12), (0, 0.06, 0.24), (0.62, 0, 0.12)], light, 0, 0.8)
+    place([o for o in everything() if o not in before], -1.95, 0.98, 1.05, -0.6, -0.2)
+    prism([(1.4, 1.05), (-0.7, 1.05), (-0.95, -1.7), (-0.7, -1.95), (1.4, -1.95), (1.65, -1.7)], 1.2, blue, 0.35, -0.5)
+    blob([(-0.75, 1.05, 0.22), (0.35, 0.98, 0.24), (1.45, 1.05, 0.22)], light, -1.0)
+    blob([(-0.88, -0.9, 0.17), (0.35, -0.98, 0.18), (1.58, -0.9, 0.17)], light, -1.1)
+    shine(-0.35, 0.2, 0.15, 0.36, -1.15, 0.1)
+    for x, z in ((-2.45, 0.15), (-1.95, -0.75), (-2.55, -1.35)):
+        blob([(x, z - 0.2, 0.24), (x, z, 0.2), (x, z + 0.3, 0.03)], mat('#3f9fe8', '#a6e0ff'), -0.3)
+    place(everything(), 0.1, 0.0, 0.98)
+    outline(everything())
+    front()
+
+
+def talk():
+    pts = [(math.copysign(abs(math.cos(a)) ** 0.75, math.cos(a)) * 2.6, 0.35 + math.copysign(abs(math.sin(a)) ** 0.75, math.sin(a)) * 2.1)
+           for a in [TAU * i / 96 for i in range(96)]]
+    k = [i for i, a in enumerate([360 * i / 96 for i in range(96)]) if 222 < a < 254]
+    prism(pts[:k[0]] + [(-1.75, -2.35), (-1.65, -2.5), (-1.45, -2.48)] + pts[k[-1] + 1:], 0.9, mat('#ffb428', '#ffe672'), 0.3)
+    dark = paint(INK)
+    for s in (-1, 1):
+        dot(0.75 * s, 0.85, 0.24, 0.36, dark, -0.5)
+        dot(0.75 * s - 0.07, 0.98, 0.09, 0.12, paint('#ffffff'), -0.6)
+        dot(1.45 * s, 0.1, 0.32, 0.21, paint('#f58a5c'), -0.5)
+    stroke([(-0.85, 0.0), (-0.45, -0.5), (0, -0.66), (0.45, -0.5), (0.85, 0.0)], 0.13, dark, -0.5)
+    outline(everything())
+    front()
+
+
 ROUND = ((64, 64), (32, 32), (256, 256))
 ICON = ((60, 60), (30, 30), (240, 240))
 
@@ -428,6 +560,10 @@ SPRITES = {
     'icon_friends': (friends, *ICON),
     'icon_unfriend': (unfriend, *ICON),
     'icon_basket': (basket, *ICON),
+    'icon_journal': (journal, *ICON),
+    'icon_gift': (gift, *ICON),
+    'icon_water': (water, *ICON),
+    'icon_talk': (talk, *ICON),
     'icon_lock': (lock, *ICON),
     'icon_plus': (plus, *ICON),
     'fx_sparkle': (sparkle, (40, 40), (20, 20), (160, 160)),

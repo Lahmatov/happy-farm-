@@ -17,19 +17,25 @@ class FarmGame extends FlameGame with ScaleDetector {
   final void Function(int index) onPlotTap;
   final void Function(int slot)? onAnimalTap;
 
+  final void Function()? onDogTap;
+
   /// Called when the player starts to drag or pinch.
   final void Function()? onCameraMoved;
 
   final Map<int, PlotComponent> _plots = {};
   final Map<int, AnimalComponent> _animals = {};
   final Map<int, DecorComponent> _wild = {};
+  DogComponent? _dog; // the kennel, with or without a dog
 
   /// Set once the PNGs are decoded; until then tiles are still tappable but draw nothing.
   Sprites? sprites;
 
-  FarmGame({required this.onPlotTap, this.onAnimalTap, this.onCameraMoved});
+  FarmGame({required this.onPlotTap, this.onAnimalTap, this.onDogTap, this.onCameraMoved});
 
-  Iterable<IsoTile> get tiles => _plots.values.cast<IsoTile>().followedBy(_animals.values);
+  Iterable<IsoTile> get tiles => _plots.values.cast<IsoTile>().followedBy(_animals.values).followedBy([?_dog]);
+
+  /// Crops of a neighbour that we may not steal yet: ripe ones do not invite a tap.
+  Set<String> closedCrops = const {};
 
   /// The tile whose time card is open, and the part of the screen the card covers.
   IsoTile? chosen;
@@ -73,6 +79,15 @@ class FarmGame extends FlameGame with ScaleDetector {
   void celebratePlot(int index, int amount) => _celebrate(_plots[index], plotScene(index), amount);
   void celebratePen(int slot, int amount) => _celebrate(_animals[slot], penScene(slot), amount);
 
+  /// Water on a neighbour's bed: shown at once, before the server answers.
+  void celebrateWater(int index) => world.add(WaterBurst(this, plotScene(index)));
+
+  /// The dog barks; the words appear over the plot where it caught a thief, or over the dog itself.
+  void bark([int? plot]) {
+    _dog?.bark();
+    world.add(BarkBurst(plot == null ? dogScene + const Offset(0, -48) : plotScene(plot) + const Offset(0, -30)));
+  }
+
   void _celebrate(IsoTile? tile, Offset at, int amount) {
     tile?.pop();
     world.add(CoinBurst(this, at, amount));
@@ -99,6 +114,15 @@ class FarmGame extends FlameGame with ScaleDetector {
       c
         ..animal = animalAt(farm, slot)
         ..serverNow = serverNow;
+    }
+    // A neighbour shows a kennel only when a dog lives there.
+    if (farm.dog || (isOwn && farm.dogPrice != null)) {
+      var d = _dog;
+      if (d == null) world.add(d = _dog = DogComponent(this));
+      if (farm.dog && !d.owned && _framed) d.pop();
+      d
+        ..owned = farm.dog
+        ..price = farm.dogPrice ?? 0;
     }
     if (!_framed) _frame();
   }

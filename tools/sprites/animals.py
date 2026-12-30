@@ -6,6 +6,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from kit import HALF, INK, UP, ball, everything, fuse, ground, group, mat, rgb, shadow_catcher, tube
+from scenery import beam, m_cream, prism, shingles
 from shapes import TILE
 
 
@@ -198,10 +199,87 @@ def cow():
     animal_done(-1.0, 0.88, (0, 2))
 
 
+def dog():
+    fur, cream, dark = mat('#c08f58', '#e6c08a'), mat('#f1dfc0', '#fffaea'), mat('#6f412c', '#8a543a')
+    coat = patched(fur, '#fff0d4', [(0, -1.9, 3.1, 1.15)])
+    fuse([ball((0, -0.3, 3.2), (1.35, 1.25, 1.5), coat), ball((0, 0.7, 2.1), (1.55, 1.6, 1.8), coat), ball((0, 0.2, 4.2), (1.0, 1.0, 1.0), coat)]
+         + [ball((s * (0.6 + 0.03 * i), -0.9 - 0.1 * i, 2.7 - 0.45 * i), 0.66 - 0.02 * i, coat) for s in (-1, 1) for i in range(6)], coat, 0.09, 8)
+    # Tail: thick, curled up, with a light tip.
+    tube([(0.3 + 0.1 * i, 1.9 + 1.5 * math.sin(0.28 * i), 1.0 + 0.32 * i) for i in range(9)], [0.55 - 0.02 * i for i in range(9)], fur, seg=20)
+    inked((1.15, 3.0, 3.75), (0.5, 0.52, 0.72), cream, (0.4, 0, 0))
+    for s in (-1, 1):
+        inked((s * 1.25, 0.8, 1.25), (0.8, 1.25, 1.2), fur)
+        inked((s * 1.5, -0.55, 0.36), (0.55, 0.85, 0.38), cream)
+        inked((s * 0.74, -1.6, 0.38), (0.6, 0.78, 0.4), cream)
+    tube([(1.2 * math.cos(a), -0.15 + 1.25 * math.sin(a), 4.0 + 0.3 * math.sin(a)) for a in [math.pi * i / 12 for i in range(25)]], 0.3, mat('#c9352b', '#f0583f'))
+    inked((0, -1.75, 3.25), (0.45, 0.2, 0.5), mat('#f0a21a', '#ffdc4e'))
+
+    def head():
+        c, r = (0, 0, 0), (1.85, 1.65, 1.65)
+        m, q = (0, -1.25, -0.65), (1.15, 1.05, 0.85)
+        face = patched(fur, '#80492f', [(1.35, -1.0, 0.75, 1.05)])
+        fuse([ball(c, r, face), ball((0, -0.4, -0.7), (1.5, 1.2, 0.95), face)], face, 0.09, 8)
+        inked(m, q, cream)
+        eyes(c, r, 27, 14, 0.52)
+        spot(m, q, 0, 38, (0.46, 0.34), mat('#4a2a16', '#6a4536'), 0.24)
+        smile(m, q, -12, 40, 26, 0.09)
+        for s in (-1, 1):
+            spot(c, r, s * 24, 50, (0.3, 0.17), cream, 0.08)
+        # One ear up, the other folded over.
+        def ear():
+            for k, y, m in ((1.0, 0, dark), (0.6, -0.28, mat('#ee8f8c', '#ffb9ae'))):
+                fuse([ball((-0.05 * i * k, y, 0.17 * i * k), (k * (0.92 - 0.075 * i), 0.36, k * (0.6 - 0.03 * i)), m) for i in range(9)], m, 0.06, 4)
+        placed(ear, (-1.05, 0.1, 1.15), 0, 0, -0.3)
+        ball((1.3, 0.15, 1.35), (0.65, 0.4, 0.7), dark, (0, 0.4, 0))
+        inked((1.95, -0.25, 1.15), (0.62, 0.35, 1.0), dark, (0, -0.45, 0))
+    placed(head, (0, -0.5, 5.4), 0.4, -0.2, 0.12)
+    animal_done(-0.8, 0.88, (-5, 3))
+
+
+def doghouse():
+    wood = [mat('#b0713a', '#d99a58'), mat('#a06431', '#c98a4a')]
+    red = [mat('#c23a2e', '#e0523f'), mat('#b8322a', '#d44836'), mat('#cc4636', '#e8604a')]
+    cream, ink_ = m_cream(), mat(INK)
+    w, d, h, top = 2.1, 2.3, 2.7, 5.0  # half width, half depth, wall height, ridge
+    prism([(-w, 0), (-w, h), (0, top), (w, h), (w, 0)], -d, d, wood[1])
+    for i in range(5):
+        x = -w + 2 * w * (i + 0.5) / 5
+        beam((x, -d - 0.05, 0), (x + 0.06 * (-1) ** i, -d - 0.05, top - 0.35 - abs(x) * (top - h) / w), 0.8, 0.25, wood[i % 2], (0, -1, 0))
+    for i in range(4):
+        z = h * (i + 0.5) / 4
+        beam((w + 0.05, -d, z), (w + 0.05, d, z + 0.06 * (-1) ** i), 0.62, 0.25, wood[i % 2], (1, 0, 0))
+    arch = [(-1.1, 0), (-1.1, 1.5)] + [(-1.1 * math.cos(math.pi * i / 12), 1.5 + 1.05 * math.sin(math.pi * i / 12)) for i in range(1, 12)] + [(1.1, 1.5), (1.1, 0)]
+    prism(arch, -d - 0.25, -d, ink_)
+    tube([(x, -d - 0.25, z) for x, z in arch], 0.2, cream)
+    for s in (-1, 1):
+        a, b = (0, top + 0.3), (s * (w + 0.65), h - 0.45)
+        shingles(a, b, -d - 0.6, d + 0.6, 3, 4, red, 0.12)
+        beam((0, -d - 0.65, a[1] - 0.1), (b[0], -d - 0.65, b[1] - 0.1), 0.5, 0.35, cream, (0, -1, 0), 0.1)
+    beam((0, -d - 0.75, top + 0.5), (0, d + 0.75, top + 0.38), 0.7, 0.36, red[1], (0, 0, 1), 0.12)
+    # Bone over the opening.
+    y, z = -d - 0.6, 3.3
+    tube([(-0.6, y, z - 0.08), (0.6, y, z + 0.08)], 0.2, cream)
+    for s in (-1, 1):
+        for e in (-1, 1):
+            inked((s * 0.68, y, z + s * 0.08 + e * 0.2), (0.3, 0.22, 0.3), cream)
+    group(everything(), (0, 0, 0), -0.5)
+    lean = Matrix.Identity(4)
+    lean[0][2] = -0.07
+    bpy.context.view_layer.update()
+    for o in everything():
+        o.matrix_world = lean @ o.matrix_world
+    blue = mat('#3a82b4', '#62b2dc')
+    tube([(2.2, -4.2, 0), (2.2, -4.2, 0.7)], [1.05, 0.85], blue, seg=32)
+    ball((2.2, -4.2, 0.7), (0.7, 0.7, 0.32), mat('#8a543a', '#a86c48'))
+    animal_done(0, 1, (-10, -2))
+
+
 SPRITES = {
     'animal_chicken': (chicken, *TILE),
     'animal_sheep': (sheep, *TILE),
     'animal_cow': (cow, *TILE),
     'decor_cow': (lambda: on_meadow(cow), (168, 108), (56, 80), (672, 432)),
     'decor_chicken': (lambda: on_meadow(lambda: chicken(0.88)), (124, 88), (46, 68), (496, 352)),
+    'dog': (lambda: on_meadow(dog), *TILE),
+    'doghouse': (lambda: on_meadow(doghouse), *TILE),
 }

@@ -207,3 +207,98 @@ class CoinBurst extends PositionComponent {
     _text.paint(canvas, Offset(-_text.width / 2, -60 - 46 * Curves.easeOutCubic.transform(k)));
   }
 }
+
+/// A watering can that tips over a bed, with drops falling out of it.
+class WaterBurst extends PositionComponent {
+  static const _life = 1.3;
+  final FarmGame owner;
+  double _t = 0;
+
+  WaterBurst(this.owner, Offset at) : super(position: Vector2(at.dx + 18, at.dy), priority: 100000); // the spout is over the bed
+
+  @override
+  void update(double dt) {
+    _t += dt;
+    if (_t >= _life) removeFromParent();
+  }
+
+  @override
+  void render(ui.Canvas canvas) {
+    final sp = owner.sprites;
+    if (sp == null) return;
+    final k = math.min(1.0, _t / _life);
+    final fade = k < 0.8 ? 1.0 : 1 - (k - 0.8) / 0.2;
+    final drop = Paint()..color = Palette.sky.withValues(alpha: fade);
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = Palette.ink.withValues(alpha: fade);
+    for (var i = 0; i < 12; i++) {
+      final fall = (k * 2.4 - 0.25 - (i % 4) * 0.22) % 1.0;
+      if (k * 2.4 < 0.25 + (i % 4) * 0.22) continue; // the can has not tipped yet
+      final path = dropPath(Offset(-34 + (i * 5) % 48 + 4.0 * (i % 3), -42 + 46 * fall * fall), 4.2);
+      canvas
+        ..drawPath(path, drop)
+        ..drawPath(path, edge);
+    }
+    final size = 58 * fade * Curves.easeOutBack.transform(math.min(1, k * 5));
+    canvas
+      ..save()
+      ..translate(18, -66)
+      ..rotate(-0.45 * Curves.easeInOut.transform(math.min(1, k * 4)));
+    drawSprite(canvas, sp['icon_water'], Rect.fromCenter(center: Offset.zero, width: size, height: size));
+    canvas.restore();
+  }
+}
+
+/// «Гав!» in a speech bubble.
+class BarkBurst extends PositionComponent {
+  static const _life = 1.8;
+  final TextPainter _text = TextPainter(
+    text: const TextSpan(text: 'Гав!', style: TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w900, fontSize: 25, color: Palette.redShade)),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  double _t = 0;
+
+  /// [at] is where the tail of the bubble points.
+  BarkBurst(Offset at) : super(position: Vector2(at.dx, at.dy), priority: 100001);
+
+  @override
+  void update(double dt) {
+    _t += dt;
+    if (_t >= _life) removeFromParent();
+  }
+
+  @override
+  void onRemove() {
+    _text.dispose();
+    super.onRemove();
+  }
+
+  @override
+  void render(ui.Canvas canvas) {
+    if (_t >= _life) return; // Flame may draw once more after the removal
+    final grow = Curves.easeOutBack.transform(math.min(1, _t * 5)) * math.min(1, (_life - _t) * 6);
+    final box = Rect.fromCenter(center: const Offset(0, -32), width: _text.width + 30, height: 40);
+    final bubble = Path.combine(
+      PathOperation.union,
+      Path()..addRRect(RRect.fromRectAndRadius(box, const Radius.circular(20))),
+      Path()..addPolygon([Offset(-9, box.bottom - 3), Offset.zero, Offset(9, box.bottom - 3)], true),
+    );
+    canvas
+      ..save()
+      ..scale(grow)
+      ..rotate(0.06 * math.sin(_t * 18) * math.max(0, 1 - _t))
+      ..drawPath(bubble, Paint()..color = Palette.cream)
+      ..drawPath(
+        bubble,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..strokeJoin = StrokeJoin.round
+          ..color = Palette.ink,
+      );
+    _text.paint(canvas, Offset(-_text.width / 2, box.center.dy - _text.height / 2));
+    canvas.restore();
+  }
+}

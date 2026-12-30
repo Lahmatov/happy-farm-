@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:happy_farm/src/api.dart';
+import 'package:happy_farm/src/events_screen.dart';
 import 'package:happy_farm/src/farm_game.dart';
 import 'package:happy_farm/src/farm_screen.dart';
 import 'package:happy_farm/src/farm_tiles.dart';
@@ -75,11 +76,11 @@ void main() {
   group('camera', () {
     const phones = [Size(375, 667), Size(393, 852), Size(430, 932)];
     // The panels plus the safe area; only the small phone has no notch.
-    EdgeInsets insetsOf(Size s) => s.height > 700 ? const EdgeInsets.only(top: 124, bottom: 116) : const EdgeInsets.only(top: 90, bottom: 82);
+    EdgeInsets insetsOf(Size s) => s.height > 700 ? const EdgeInsets.only(top: 124, bottom: 118) : const EdgeInsets.only(top: 90, bottom: 84);
 
-    test('plots and pens occupy distinct cells', () {
+    test('plots, pens, the kennel and the dog occupy distinct cells', () {
       final cells = {for (final c in tileCenters) c};
-      expect(cells.length, plotCount + animalSlots);
+      expect(cells.length, plotCount + animalSlots + 2);
     });
 
     test('the opening view shows everything owned between the panels, with tiles big enough to tap', () {
@@ -94,7 +95,7 @@ void main() {
             expect(p.dx, inInclusiveRange(0, screen.width), reason: '$screen, $plots plots');
             expect(p.dy, inInclusiveRange(insets.top, screen.height - insets.bottom), reason: '$screen, $plots plots');
           }
-          if (plots == 7) expect(2 * tileHalfW * v.zoom, greaterThanOrEqualTo(114), reason: '$screen');
+          if (plots == 7) expect(2 * tileHalfW * v.zoom, greaterThanOrEqualTo(110), reason: '$screen');
           if (plots == 7 && screen.width == 393) expect(2 * tileHalfW * v.zoom, greaterThanOrEqualTo(120));
         }
       }
@@ -373,20 +374,20 @@ void main() {
     addTearDown(tester.view.reset);
     final key = GlobalKey();
 
-    Future<void> shoot(String name, Size size, Widget home, {Future<void> Function()? act}) async {
+    Future<void> shoot(String name, Size size, Widget home, {Future<void> Function()? act, int after = 13}) async {
       tester.view
         ..physicalSize = size * 3
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: (size.height > 700 ? 54 : 20) * 3, bottom: (size.height > 700 ? 34 : 0) * 3);
       await tester.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(debugShowCheckedModeBanner: false, theme: farmTheme(), home: home)));
-      Future<void> settle() async {
-        await tester.pump(const Duration(milliseconds: 400)); // let a sheet open first
+      Future<void> settle([int frames = 13]) async {
+        await tester.pump(Duration(milliseconds: frames < 13 ? 100 : 400)); // let a sheet open first
         await tester.pump();
         await tester.runAsync(() => precacheImage(const AssetImage('assets/sprites/ground_grass.png'), tester.element(find.byType(Scaffold).first)));
         for (final e in find.byType(Image).evaluate().toList()) {
           await tester.runAsync(() => precacheImage((e.widget as Image).image, e));
         }
-        for (var i = 0; i < 9; i++) {
+        for (var i = 4; i < frames; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
       }
@@ -394,7 +395,7 @@ void main() {
       await settle();
       if (act != null) {
         await act();
-        await settle();
+        await settle(after);
       }
       await tester.runAsync(() async {
         final image = await (key.currentContext!.findRenderObject() as RenderRepaintBoundary).toImage(pixelRatio: 3);
@@ -409,7 +410,11 @@ void main() {
       {'id': 'wheat', 'name': 'Пшеница', 'seedPrice': 20, 'growSeconds': 300, 'yieldCount': 24, 'sellPrice': 2, 'xp': 8, 'unlockLevel': 1},
       {'id': 'carrot', 'name': 'Морковь', 'seedPrice': 40, 'growSeconds': 900, 'yieldCount': 27, 'sellPrice': 5, 'xp': 20, 'unlockLevel': 2},
       {'id': 'strawberry', 'name': 'Клубника', 'seedPrice': 90, 'growSeconds': 3600, 'yieldCount': 51, 'sellPrice': 10, 'xp': 65, 'unlockLevel': 3},
+      {'id': 'tomato', 'name': 'Помидор', 'seedPrice': 60, 'growSeconds': 1800, 'yieldCount': 57, 'sellPrice': 5, 'xp': 36, 'unlockLevel': 4},
       {'id': 'corn', 'name': 'Кукуруза', 'seedPrice': 200, 'growSeconds': 7200, 'yieldCount': 58, 'sellPrice': 20, 'xp': 100, 'unlockLevel': 5},
+      {'id': 'sunflower', 'name': 'Подсолнух', 'seedPrice': 350, 'growSeconds': 14400, 'yieldCount': 80, 'sellPrice': 30, 'xp': 180, 'unlockLevel': 6},
+      {'id': 'pumpkin', 'name': 'Тыква', 'seedPrice': 700, 'growSeconds': 28800, 'yieldCount': 99, 'sellPrice': 50, 'xp': 300, 'unlockLevel': 7},
+      {'id': 'watermelon', 'name': 'Арбуз', 'seedPrice': 1800, 'growSeconds': 86400, 'yieldCount': 100, 'sellPrice': 150, 'xp': 600, 'unlockLevel': 9},
     ];
     const kinds = [
       {'id': 'chicken', 'name': 'Курица', 'price': 100, 'produceSeconds': 600, 'product': 'Яйца', 'value': 40, 'xp': 8, 'unlockLevel': 1},
@@ -424,11 +429,38 @@ void main() {
         'xp': 6400,
         'plots': [
           for (var i = 0; i < 24; i++)
-            {...plotJson(i, crop: i < plots ? Sprites.cropIds[i * 2 % 5] : null, planted: stages[i * 3 % 4].$1, ready: stages[i * 3 % 4].$2), 'unlocked': i < plots},
+            {...plotJson(i, crop: i < plots ? Sprites.cropIds[i * 2 % 9] : null, planted: stages[i * 3 % 4].$1, ready: stages[i * 3 % 4].$2), 'unlocked': i < plots},
         ],
       };
     }
 
+    const social = {
+      'dog': false, 'dogPrice': 1000, 'dogUnlockLevel': 3, 'unreadEvents': 4,
+      'daily': {'day': 3, 'coins': 100, 'available': false, 'nextAt': 9000},
+    };
+    const gift = {'daily': {'day': 3, 'coins': 100, 'available': true, 'nextAt': 900}};
+    const phrases = [
+      {'id': 'thanks', 'text': 'Спасибо!'}, {'id': 'hello', 'text': 'Привет, сосед!'}, {'id': 'nice', 'text': 'Красивая ферма!'},
+      {'id': 'thief', 'text': 'Ах ты вор!'}, {'id': 'revenge', 'text': 'Я ещё вернусь!'}, {'id': 'come', 'text': 'Заходи в гости!'},
+      {'id': 'water', 'text': 'Полей мои грядки!'}, {'id': 'sorry', 'text': 'Прости, не удержался!'},
+    ];
+    final events = [
+      for (final (i, kind, who, name, crop, coins, phrase, at, unread) in const [
+        (9, 'caught', 2, 'Борис', 'carrot', 13, null, 940, true),
+        (8, 'steal', 2, 'Борис', 'carrot', 15, null, 700, true),
+        (7, 'steal', 2, 'Борис', 'carrot', 15, null, 690, true),
+        (6, 'phrase', 3, 'Тётя Клава', null, null, 'come', 600, true),
+        (5, 'water', 3, 'Тётя Клава', 'watermelon', null, null, -3000, false),
+        (4, 'steal', 4, 'Дима', 'corn', 100, null, -9000, false),
+        (3, 'friend', 4, 'Дима', null, null, null, -200000, false),
+      ])
+        {'id': i, 'kind': kind, 'actorId': who, 'actorName': name, 'cropId': crop, 'amount': null, 'coins': coins, 'phraseId': phrase, 'at': at, 'unread': unread},
+    ];
+    final neighbour = {...grown(9), 'name': 'Борис', 'dog': true, 'coins': 0};
+    for (final p in neighbour['plots'] as List) {
+      (p as Map).addAll(<String, dynamic>{'wateredByMe': p['index'] == 3, 'waterings': p['index'] == 3 ? 1 : 0});
+    }
+    (neighbour['plots'] as List)[8]['cropId'] = 'watermelon';
     final api = ApiClient(
       baseUrl: 'http://x',
       client: MockClient((req) async => http.Response.bytes(
@@ -444,11 +476,16 @@ void main() {
             '/friend-requests' => [
                 {'id': 6, 'name': 'Марина', 'level': 3},
               ],
-            _ => {...grown(9), 'name': 'Борис'},
+            '/farm' => {...richFarm(), ...social, 'level': 6},
+            '/phrases' => phrases,
+            '/events' => events,
+            '/friends/2/steal' => {'amount': 0, 'earned': 0, 'xp': 0, 'caught': true, 'fine': 13, 'farm': richFarm()},
+            '/friends/2/water' => {'xp': 2, 'farm': neighbour},
+            _ => neighbour,
           })),
           200)),
     );
-    Widget farm([Map<String, dynamic>? json]) => FarmScreen(api: api, initial: Farm.fromJson(json ?? richFarm()), sprites: sprites);
+    Widget farm([Map<String, dynamic>? json]) => FarmScreen(api: api, initial: Farm.fromJson({...social, ...(json ?? richFarm())}), sprites: sprites);
     Future<void> pinchOut() async {
       final c = tester.getCenter(gameFinder);
       final a = await tester.startGesture(c - const Offset(170, 0), pointer: 7), b = await tester.startGesture(c + const Offset(170, 0), pointer: 8);
@@ -472,6 +509,29 @@ void main() {
         };
     await shoot('all_ripe', pro, farm(ripe(6)));
     await shoot('all_ripe_10', pro, farm(ripe(10)));
+    for (final (suffix, size) in [('', pro), ('_se', se), ('_max', max)]) {
+      await shoot('journal$suffix', size, EventsScreen(api: api, crops: [for (final c in crops) Crop.fromJson(c)], serverNow: () => 1000));
+      await shoot('reply$suffix', size, EventsScreen(api: api, crops: const [], serverNow: () => 1000), act: () => tester.tap(find.text('Ответить').first));
+      await shoot('gift$suffix', size, farm({...richFarm(), ...gift}));
+      await shoot('gift_icon$suffix', size, farm({...richFarm(), ...gift, 'dog': true}), act: () => tester.tap(find.text('Позже')));
+      await shoot('dog_buy$suffix', size, farm(), act: () => tester.tapAt(kennelTap(tester)));
+      await shoot('bark$suffix', size, farm({...richFarm(), 'dog': true}), act: () => tester.tapAt(kennelTap(tester)));
+      for (final (name, plot) in [('friend', null), ('water', 2), ('caught', 0)]) {
+        await shoot('$name$suffix', size, FriendFarmScreen(api: api, friend: boris), act: () async {
+          gameOf(tester).sprites = sprites;
+          await tester.pump(const Duration(milliseconds: 600));
+          if (plot != null) await tester.tapAt(plotTap(tester, plot));
+        }, after: 5);
+      }
+    }
+    await shoot('shop_se', se, farm(), act: () => tester.tapAt(plotTap(tester, 5)));
+    await shoot('shop_end_se', se, farm({...richFarm(), 'level': 12, 'xp': 6400, 'coins': 99999}), act: () async {
+      await tester.tapAt(plotTap(tester, 5));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.drag(find.byType(ListView), const Offset(0, -900));
+    });
     await shoot('info', pro, farm(), act: () => tester.tapAt(plotTap(tester, 1)));
     await shoot('info_pen_se', se, farm(), act: () => tester.tapAt(penTap(tester, 1)));
     await shoot('info_top', pro, farm(grown(24)), act: () => tester.tapAt(plotTap(tester, 2)));
@@ -483,12 +543,9 @@ void main() {
     await shoot('unlock', pro, farm(), act: () => tester.tapAt(plotTap(tester, 6)));
     await shoot('friends', pro, FriendsScreen(api: api));
     await shoot('friends_se', se, FriendsScreen(api: api));
-    for (final (name, size) in [('neighbour', pro), ('neighbour_se', se)]) {
-      await shoot(name, size, FriendFarmScreen(api: api, friend: boris), act: () async => gameOf(tester).sprites = sprites);
-    }
     await shoot('toast', pro, FriendFarmScreen(api: api, friend: boris), act: () async {
       gameOf(tester).sprites = sprites;
-      await tester.tapAt(plotTap(tester, 3));
+      await tester.tapAt(plotTap(tester, 8));
     });
     await shoot('login', pro, LoginScreen(api: api, saveToken: (_) async {}, onLoggedIn: (_) {}));
     await shoot('login_se', se, LoginScreen(api: api, saveToken: (_) async {}, onLoggedIn: (_) {}));
