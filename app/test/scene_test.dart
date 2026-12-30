@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:happy_farm/src/about.dart';
 import 'package:happy_farm/src/api.dart';
 import 'package:happy_farm/src/events_screen.dart';
 import 'package:happy_farm/src/farm_game.dart';
@@ -372,13 +373,15 @@ void main() {
       await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
     });
     addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
     final key = GlobalKey();
 
-    Future<void> shoot(String name, Size size, Widget home, {Future<void> Function()? act, int after = 13}) async {
+    Future<void> shoot(String name, Size size, Widget home, {Future<void> Function()? act, int after = 13, double text = 1}) async {
       tester.view
         ..physicalSize = size * 3
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: (size.height > 700 ? 54 : 20) * 3, bottom: (size.height > 700 ? 34 : 0) * 3);
+      tester.platformDispatcher.textScaleFactorTestValue = text;
       await tester.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(debugShowCheckedModeBanner: false, theme: farmTheme(), home: home)));
       Future<void> settle([int frames = 13]) async {
         await tester.pump(Duration(milliseconds: frames < 13 ? 100 : 400)); // let a sheet open first
@@ -435,7 +438,7 @@ void main() {
     }
 
     const social = {
-      'dog': false, 'dogPrice': 1000, 'dogUnlockLevel': 3, 'unreadEvents': 4,
+      'dog': false, 'dogPrice': 1000, 'dogUnlockLevel': 3, 'unreadEvents': 4, 'friendRequests': 2,
       'daily': {'day': 3, 'coins': 100, 'available': false, 'nextAt': 9000},
     };
     const gift = {'daily': {'day': 3, 'coins': 100, 'available': true, 'nextAt': 900}};
@@ -460,7 +463,8 @@ void main() {
     for (final p in neighbour['plots'] as List) {
       (p as Map).addAll(<String, dynamic>{'wateredByMe': p['index'] == 3, 'waterings': p['index'] == 3 ? 1 : 0});
     }
-    (neighbour['plots'] as List)[8]['cropId'] = 'watermelon';
+    (neighbour['plots'] as List)[8]['cropId'] = 'watermelon'; // closed below level 9
+    (neighbour['plots'] as List)[1]['stolenByMe'] = true;
     final api = ApiClient(
       baseUrl: 'http://x',
       client: MockClient((req) async => http.Response.bytes(
@@ -524,6 +528,29 @@ void main() {
         }, after: 5);
       }
     }
+    const tiny = Size(320, 568);
+    final rich = {...richFarm(), ...social, 'coins': 1234567, 'name': 'Константин'};
+    for (final (suffix, size, text) in [('', pro, 1.0), ('_se', se, 1.0), ('_tiny', tiny, 1.0), ('_tiny_large', tiny, 2.0)]) {
+      await shoot('million$suffix', size, farm(rich), text: text);
+      await shoot('about$suffix', size, farm(rich), text: text, act: () => tester.tap(find.text('Константин')));
+      await shoot('requests$suffix', size, FriendsScreen(api: api), text: text);
+      await shoot('marks$suffix', size, FriendFarmScreen(api: api, friend: boris), text: text, act: () async => gameOf(tester).sprites = sprites);
+    }
+    for (final (suffix, size, text) in [('', pro, 1.0), ('_tiny_large', tiny, 2.0)]) {
+      await shoot('login$suffix', size, LoginScreen(api: api, saveToken: (_) async {}, onLoggedIn: (_) {}), text: text);
+    }
+    final json = jsonEncode({'token': 't', 'farm': richFarm()});
+    final register = ApiClient(baseUrl: 'http://x', client: MockClient((_) async => http.Response.bytes(utf8.encode(json), 201)));
+    for (final (suffix, size, text) in [('', pro, 1.0), ('_tiny_large', tiny, 2.0)]) {
+      await shoot('not_saved$suffix', size, LoginScreen(api: register, saveToken: (_) async => throw Exception(), onLoggedIn: (_) {}), text: text,
+          act: () => tester.tap(find.text('Начать играть')));
+    }
+    registerLicenses();
+    await shoot('licenses', pro, Builder(builder: (c) => Scaffold(body: TextButton(onPressed: () => showLicenses(c), child: const Text('x')))), act: () async {
+      await tester.tap(find.text('x'));
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    });
     await shoot('shop_se', se, farm(), act: () => tester.tapAt(plotTap(tester, 5)));
     await shoot('shop_end_se', se, farm({...richFarm(), 'level': 12, 'xp': 6400, 'coins': 99999}), act: () async {
       await tester.tapAt(plotTap(tester, 5));

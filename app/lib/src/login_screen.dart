@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'about.dart';
 import 'api.dart';
 import 'messages.dart';
 import 'models.dart';
@@ -43,6 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
       } catch (_) {
         // The account exists already; let the player in for this session rather than
         // stranding them (registering again would fail with "name taken").
+        if (mounted) await _warnNotSaved();
       }
       widget.onLoggedIn(farm);
     } on ApiException catch (e) {
@@ -51,6 +53,21 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  Future<void> _warnNotSaved() => showDialog<void>(
+        context: context,
+        barrierDismissible: false, // it must be read
+        builder: (c) => AlertDialog(
+          scrollable: true, // large system text on a small phone
+          title: const Text('Вход не записан', textAlign: TextAlign.center),
+          content: const Text(
+            'Телефон может не запомнить эту ферму. Играть можно, но если закрыть игру, возможно, придётся начать заново под другим именем.',
+            textAlign: TextAlign.center,
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Играть'))],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 6),
                             SizedBox(width: double.infinity, child: GameButton(label: 'Начать играть', busy: _busy, onPressed: _busy ? null : _submit)),
+                            TextButton(onPressed: () => showLicenses(context), child: const Text('Лицензии')),
                           ],
                         ),
                       ),

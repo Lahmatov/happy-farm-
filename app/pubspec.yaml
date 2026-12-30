@@ -64,6 +64,7 @@ flutter:
 
   assets:
     - assets/sprites/
+    - assets/fonts/Nunito-OFL.txt # shown on the licence page
 
   # Nunito (SIL OFL 1.1, see assets/fonts/Nunito-OFL.txt), cut down to Latin and Cyrillic.
   fonts:

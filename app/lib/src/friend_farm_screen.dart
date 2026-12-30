@@ -138,6 +138,7 @@ class _FriendFarmScreenState extends State<FriendFarmScreen> {
   }
 
   Future<void> _steal(Plot plot) async {
+    if (plot.stolenByMe) return _toast(localize('already stolen from this plot'));
     if (_game.closedCrops.contains(plot.cropId)) {
       final crop = _crops.firstWhere((c) => c.id == plot.cropId);
       return _toast('${crop.name}: откроется на уровне ${crop.unlockLevel}');

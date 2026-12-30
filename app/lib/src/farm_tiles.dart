@@ -179,8 +179,10 @@ class PlotComponent extends IsoTile {
   @override
   Rect? get body => isNext ? const Rect.fromLTRB(34, 36, 106, 130) : null;
 
+  bool get _isClosed => owner.closedCrops.contains(plot.cropId);
+
   /// Ripe and ours to take.
-  bool get isRipe => stageOf(plot, serverNow) == PlotStage.ripe && !owner.closedCrops.contains(plot.cropId);
+  bool get isRipe => stageOf(plot, serverNow) == PlotStage.ripe && !_isClosed && !plot.stolenByMe;
 
   /// Neighbouring beds with the same ripe crop share one bubble; [FarmGame] picks the bed.
   bool leadsGroup = false;
@@ -238,37 +240,63 @@ class PlotComponent extends IsoTile {
   void renderMarks(ui.Canvas canvas, Sprites sp) {
     if (isNext) drawPrice(canvas, sp['icon_coin'], price, const Offset(6, 28)); // on the front rope
     if (hasBubble && Sprites.cropIds.contains(plot.cropId)) drawBubble(canvas, sp['bubble_${plot.cropId}'], plot.index.toDouble());
-    if (stageOf(plot, serverNow) == PlotStage.growing && !owner.isOwn) _drawWatering(canvas, sp['icon_water']);
+    if (mark case final m?) _drawMark(canvas, sp, m);
   }
 
-  /// On a neighbour's bed: a can where our help is welcome, a tick where we have helped.
-  void _drawWatering(ui.Canvas canvas, ui.Image can) {
-    if (plot.canWater) {
-      final at = _anchor.translate(0, 6 + 2 * math.sin(time * 2.6 + plot.index));
-      canvas
-        ..drawCircle(at.translate(0, 2), 17, _fill..color = Palette.ink)
-        ..drawCircle(at, 17, _fill..color = Palette.cream)
-        ..drawCircle(at, 16, _line
-          ..color = Palette.ink
-          ..strokeWidth = 2);
-      drawSprite(canvas, can, Rect.fromCenter(center: at, width: 27, height: 27));
-    } else if (plot.wateredByMe ?? false) {
-      final at = _anchor.translate(0, 20);
-      drawPill(canvas, Rect.fromCenter(center: at, width: 42, height: 22), color: Palette.leaf);
-      canvas
-        ..drawPath(dropPath(at.translate(-10, 1), 6), _fill..color = Palette.skyLight)
-        ..drawPath(
-          Path()
-            ..moveTo(at.dx, at.dy)
-            ..relativeLineTo(4, 4)
-            ..relativeLineTo(8, -8),
-          _line
-            ..color = Palette.white
-            ..strokeWidth = 3.5,
-        );
+  /// What a neighbour's bed says besides the harvest bubble: water me, watered, robbed, not for you yet.
+  PlotMark? get mark {
+    if (owner.isOwn) return null;
+    return switch (stageOf(plot, serverNow)) {
+      PlotStage.growing when plot.canWater => PlotMark.water,
+      PlotStage.growing when plot.wateredByMe ?? false => PlotMark.watered,
+      PlotStage.ripe when plot.stolenByMe => PlotMark.robbed,
+      PlotStage.ripe when _isClosed => PlotMark.closed,
+      _ => null,
+    };
+  }
+
+  void _drawMark(ui.Canvas canvas, Sprites sp, PlotMark mark) {
+    switch (mark) {
+      case PlotMark.water:
+        _drawDisc(canvas, sp['icon_water'], Palette.cream, 2 * math.sin(time * 2.6 + plot.index));
+      case PlotMark.closed: // still, and as grey as a locked line of the shop
+        _drawDisc(canvas, sp['icon_lock'], Palette.grey, 0);
+      case PlotMark.watered:
+        _drawDone(canvas, (at) => canvas.drawPath(dropPath(at.translate(0, 1), 6), _fill..color = Palette.skyLight));
+      case PlotMark.robbed:
+        _drawDone(canvas, (at) => drawSprite(canvas, sp['icon_basket'], Rect.fromCenter(center: at, width: 19, height: 19)));
     }
   }
+
+  void _drawDisc(ui.Canvas canvas, ui.Image icon, Color color, double shift) {
+    final at = _anchor.translate(0, 6 + shift);
+    canvas
+      ..drawCircle(at.translate(0, 2), 17, _fill..color = Palette.ink)
+      ..drawCircle(at, 17, _fill..color = color)
+      ..drawCircle(at, 16, _line
+        ..color = Palette.ink
+        ..strokeWidth = 2);
+    drawSprite(canvas, icon, Rect.fromCenter(center: at, width: 27, height: 27));
+  }
+
+  /// A green label with a picture and a tick: we have been here.
+  void _drawDone(ui.Canvas canvas, void Function(Offset at) picture) {
+    final at = _anchor.translate(0, 20);
+    drawPill(canvas, Rect.fromCenter(center: at, width: 42, height: 22), color: Palette.leaf);
+    picture(at.translate(-10, 0));
+    canvas.drawPath(
+      Path()
+        ..moveTo(at.dx, at.dy)
+        ..relativeLineTo(4, 4)
+        ..relativeLineTo(8, -8),
+      _line
+        ..color = Palette.white
+        ..strokeWidth = 3.5,
+    );
+  }
 }
+
+enum PlotMark { water, watered, robbed, closed }
 
 class AnimalComponent extends IsoTile {
   final int slot;

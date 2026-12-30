@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 
+import 'about.dart';
 import 'api.dart';
 import 'events_screen.dart';
 import 'farm_game.dart';
@@ -48,7 +49,8 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
   bool _giftOffered = false; // the window opens by itself once per gift
   static const _pollSeconds = 60;
   int _sinceFetch = 0;
-  int _version = 0; // of the farm on the screen
+  int _actions = 0; // answered so far
+  int _asked = 0, _shown = 0; // refreshes, numbered in the order they were sent
   // serverTime - local time at the moment the farm was received.
   late int _clockOffset;
 
@@ -138,11 +140,17 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
+  /// The farm after something the player did.
   void _apply(Farm farm) {
+    _actions++;
+    _show(farm);
+  }
+
+  void _show(Farm farm) {
     _farm = farm;
-    _version++;
     _sinceFetch = 0;
     _clockOffset = farm.serverTime - DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (!_giftReady) _giftOffered = false; // taken, however we learnt it: the next one may open again
     _game.setFarm(farm, farm.serverTime);
     widget.reminder?.update(farm, farm.serverTime);
     if (mounted) setState(() {});
@@ -150,11 +158,13 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
 
   Future<void> _refresh({bool quiet = false}) async {
     _sinceFetch = 0; // a failed attempt waits for its turn too
-    final before = _version;
+    final before = _actions, number = ++_asked;
     try {
       final farm = await widget.api.farm();
-      // An action answered meanwhile: its farm is newer than this one.
-      if (_version == before) _apply(farm);
+      // An action or a later refresh answered meanwhile: that farm is newer than this one.
+      if (_actions != before || number < _shown) return;
+      _shown = number;
+      _show(farm);
     } on ApiException catch (e) {
       if (!quiet) _showError(e);
     }
@@ -198,7 +208,6 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
         if (await _oneShop(() => showGift(context, daily)) != true) return;
         final r = await widget.api.claimDaily();
         _apply(r.farm);
-        _giftOffered = false; // the next gift may open again
         _toast('Подарок дня: +${r.coins} монет');
       });
 
@@ -256,9 +265,9 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
   Future<void> _openEvents() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => EventsScreen(api: widget.api, crops: _crops, serverNow: () => _serverNow)),
+      MaterialPageRoute(builder: (_) => EventsScreen(api: widget.api, crops: _crops, serverNow: () => _serverNow, onRead: () => _refresh(quiet: true))),
     );
-    _refresh(); // the journal is read now
+    _refresh(); // a visit from the journal may have changed our coins and XP
   }
 
   Future<void> _openFriends() async {
@@ -433,7 +442,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
         children: [
           GameWidget(game: _game),
           ?_infoCard(screen, top),
-          Positioned(left: 10, right: 10, top: safe.top + 4, child: Hud(farm: _farm)),
+          Positioned(left: 10, right: 10, top: safe.top + 4, child: Hud(farm: _farm, onAbout: () => showAbout(context))),
           if (_giftReady) Positioned(left: 10, top: top + 6, child: GiftButton(onPressed: _openGift)),
           Positioned(
             left: 12,
@@ -445,7 +454,7 @@ class _FarmScreenState extends State<FarmScreen> with WidgetsBindingObserver {
                 Expanded(
                   child: GameButton(label: 'Готово', stacked: true, sprite: 'icon_basket', tone: ready > 0 ? ButtonTone.gold : ButtonTone.grey, badge: ready, onPressed: _flyToReady),
                 ),
-                Expanded(child: GameButton(label: 'Соседи', stacked: true, sprite: 'icon_friends', onPressed: _openFriends)),
+                Expanded(child: GameButton(label: 'Соседи', stacked: true, sprite: 'icon_friends', badge: _farm.friendRequests, onPressed: _openFriends)),
                 Expanded(child: GameButton(label: 'Журнал', stacked: true, sprite: 'icon_journal', badge: _farm.unreadEvents, onPressed: _openEvents)),
               ],
             ),

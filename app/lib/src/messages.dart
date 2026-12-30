@@ -7,7 +7,7 @@ const _ru = {
   'not ready': 'Ещё не созрело',
   'nothing planted': 'Здесь ничего не посажено',
   'nothing to steal': 'Красть пока нечего',
-  'already stolen from this plot': 'Вы уже брали отсюда урожай',
+  'already stolen from this plot': 'Здесь вы уже пробовали. Ждите новый урожай',
   'plot picked clean': 'Тут уже всё растащили',
   'not friends': 'Вы больше не соседи',
   'user not found': 'Игрок не найден',
@@ -26,6 +26,9 @@ const _ru = {
   'nothing to water': 'Поливать здесь уже нечего',
   'already watered': 'Вы уже полили эту грядку',
   'watered enough': 'Этой грядке воды уже хватит',
+  'too many requests': 'Слишком много действий подряд. Подождите немного',
+  'asked recently': 'Этот игрок недавно отказал. Попробуйте через сутки',
+  'too many requests pending': 'Слишком много заявок ждут ответа. Попробуйте позже',
   'too many phrases': 'Слишком много сообщений. Попробуйте через час',
   'unknown phrase': 'Нет такой фразы',
   'name taken': 'Это имя уже занято',
@@ -34,6 +37,14 @@ const _ru = {
 };
 
 String localize(String serverMessage) => _ru[serverMessage] ?? serverMessage;
+
+/// Short from a million on: «1,2 млн». Rounded down, so nobody seems richer than they are.
+String formatCoins(int coins) {
+  if (coins < 1000000) return '$coins';
+  final (unit, name) = coins < 1000000000 ? (1000000, 'млн') : (1000000000, 'млрд');
+  final whole = coins ~/ unit, tenth = coins * 10 ~/ unit % 10;
+  return '$whole${whole >= 100 || tenth == 0 ? '' : ',$tenth'} $name';
+}
 
 String formatAgo(int seconds) {
   if (seconds < 60) return 'только что';

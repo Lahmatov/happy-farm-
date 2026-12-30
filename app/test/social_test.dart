@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:happy_farm/src/about.dart';
 import 'package:happy_farm/src/api.dart';
 import 'package:happy_farm/src/events_screen.dart';
 import 'package:happy_farm/src/farm_game.dart';
@@ -13,8 +14,10 @@ import 'package:happy_farm/src/farm_scenery.dart';
 import 'package:happy_farm/src/farm_screen.dart';
 import 'package:happy_farm/src/farm_tiles.dart';
 import 'package:happy_farm/src/friend_farm_screen.dart';
+import 'package:happy_farm/src/friends_screen.dart';
 import 'package:happy_farm/src/gift.dart';
 import 'package:happy_farm/src/iso.dart';
+import 'package:happy_farm/src/login_screen.dart';
 import 'package:happy_farm/src/messages.dart';
 import 'package:happy_farm/src/models.dart';
 import 'package:happy_farm/src/widgets.dart';
@@ -22,9 +25,9 @@ import 'helpers.dart';
 
 typedef Json = Map<String, dynamic>;
 
-Json plot(int i, {String? crop, int? readyAt, int? waterings, bool? mine}) => {
+Json plot(int i, {String? crop, int? readyAt, int? waterings, bool? mine, bool? stolen}) => {
       'index': i, 'unlocked': i < 6, 'cropId': crop, 'plantedAt': crop == null ? null : 100, 'readyAt': readyAt,
-      'ready': false, 'stolenShare': 0, 'waterings': ?waterings, 'wateredByMe': ?mine,
+      'ready': false, 'stolenShare': 0, 'waterings': ?waterings, 'wateredByMe': ?mine, 'stolenByMe': ?stolen,
     };
 
 /// A farm as an old server sends it; [more] adds the fields of the neighbours update.
@@ -115,7 +118,8 @@ void main() {
   group('models', () {
     test('an older server without the new fields is understood', () {
       final f = Farm.fromJson(farm());
-      expect((f.dog, f.dogPrice, f.unreadEvents, f.daily), (false, null, 0, null));
+      expect((f.dog, f.dogPrice, f.unreadEvents, f.friendRequests, f.daily), (false, null, 0, 0, null));
+      expect(f.plots.first.stolenByMe, isFalse);
       expect(f.plots.first.wateredByMe, isNull);
       expect(f.plots.first.canWater, isFalse);
     });
@@ -138,6 +142,19 @@ void main() {
     test('a gift becomes ready by the server clock', () {
       final d = Daily.fromJson(const {'day': 1, 'coins': 50, 'available': false, 'nextAt': 2000});
       expect([d.isReady(1999), d.isReady(2000)], [false, true]);
+    });
+
+    test('large sums are short and never rounded up', () {
+      expect(
+        [for (final c in [0, 999999, 1000000, 1299999, 25000000, 999999999, 2500000000]) formatCoins(c)],
+        ['0', '999999', '1 млн', '1,2 млн', '25 млн', '999 млн', '2,5 млрд'],
+      );
+    });
+
+    test('every refusal of the server is told in Russian', () {
+      for (final e in ['too many requests', 'asked recently', 'too many requests pending']) {
+        expect(localize(e), isNot(e));
+      }
     });
 
     test('time that has passed', () {
@@ -259,6 +276,36 @@ void main() {
       await frames(tester);
       expect(find.text('Подарок ещё не готов'), findsOneWidget);
       expect(find.byType(GiftButton), findsNothing);
+      await close(tester);
+    });
+  });
+
+  group('a gift that was claimed without an answer', () {
+    testWidgets('the next one still opens by itself', (tester) async {
+      for (final reply in [null, const Refusal(409, 'gift not ready')]) {
+        final server = FakeServer({'/daily/claim': reply, '/farm': farm(more: {'daily': noGift})});
+        await openFarm(tester, server, farm(more: {'daily': gift}));
+        await frames(tester, 12);
+        await tester.tap(find.text('Забрать'));
+        await frames(tester);
+        expect(find.byType(GiftButton), findsNothing);
+        server.replies['/farm'] = farm(more: {'daily': gift});
+        for (var i = 0; i < 65; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(find.text('Забрать'), findsOneWidget, reason: '$reply');
+        await close(tester);
+      }
+    });
+
+    testWidgets('while there is no connection the window does not come back again and again', (tester) async {
+      final server = FakeServer({});
+      await openFarm(tester, server, farm(more: {'daily': gift}));
+      await frames(tester, 12);
+      await tester.tap(find.text('Забрать'));
+      await frames(tester, 30);
+      expect(find.text('Забрать'), findsNothing);
+      expect(find.byType(GiftButton), findsOneWidget);
       await close(tester);
     });
   });
@@ -444,6 +491,69 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('a ripe bed says when it is closed to us or already robbed', (tester) async {
+      final server = FakeServer({
+        '/farm': farm(), // level 4
+        '/friends/2/farm': theirs([
+          plot(0, crop: 'watermelon', readyAt: 500),
+          plot(1, crop: 'radish', readyAt: 500, stolen: true),
+          plot(2, crop: 'watermelon', readyAt: 500, stolen: true),
+          plot(3, crop: 'radish', readyAt: 500, stolen: false),
+          plot(4, crop: 'radish', readyAt: 5000, waterings: 0, mine: false),
+          plot(5, crop: 'radish', readyAt: 5000, waterings: 1, mine: true),
+        ]),
+      });
+      await visit(tester, server);
+      final beds = gameOf(tester).tiles.whereType<PlotComponent>().toList();
+      expect([for (final b in beds.take(7)) b.mark], [PlotMark.closed, PlotMark.robbed, PlotMark.robbed, null, PlotMark.water, PlotMark.watered, null]);
+      expect([for (final b in beds) if (b.isRipe || b.hasBubble) b.plot.index], [3]);
+      await tester.tapAt(plotTap(tester, 1));
+      await frames(tester);
+      expect(find.text('Здесь вы уже пробовали. Ждите новый урожай'), findsOneWidget);
+      expect(server.count('/friends/2/steal'), 0);
+      await close(tester);
+    });
+
+    testWidgets('our own beds carry no such marks', (tester) async {
+      final game = FarmGame(onPlotTap: (_) {}, onAnimalTap: (_) {})
+        ..setFarm(Farm.fromJson(farm(plots: [plot(0, crop: 'radish', readyAt: 500, stolen: true), plot(1, crop: 'radish', readyAt: 5000, waterings: 0, mine: false)])), 1000);
+      expect([for (final b in game.tiles.whereType<PlotComponent>()) ?b.mark], isEmpty);
+    });
+
+    testWidgets('a late reply does not undo a newer one', (tester) async {
+      final slow = Completer<Object?>();
+      final server = FakeServer({
+        '/farm': farm(),
+        '/friends/2/farm': theirs([growing, plot(3, crop: 'radish', readyAt: 5000, waterings: 0, mine: false)]),
+        '/friends/2/water': () => slow.future,
+      });
+      final both = theirs([for (final i in [1, 3]) plot(i, crop: 'radish', readyAt: 4600, waterings: 1, mine: true)]);
+      final onlyFirst = theirs([plot(1, crop: 'radish', readyAt: 4600, waterings: 1, mine: true), plot(3, crop: 'radish', readyAt: 5000, waterings: 0, mine: false)]);
+      await visit(tester, server);
+      await tester.tapAt(plotTap(tester, 1));
+      await frames(tester);
+      server.replies['/friends/2/water'] = {'xp': 0, 'farm': both};
+      await tester.tapAt(plotTap(tester, 3));
+      await frames(tester);
+      slow.complete({'xp': 0, 'farm': onlyFirst});
+      await frames(tester);
+      expect([for (final b in gameOf(tester).tiles.whereType<PlotComponent>()) if (b.mark == PlotMark.watered) b.plot.index], [1, 3]);
+      await close(tester);
+    });
+
+    testWidgets('after a refusal the farm is loaded again', (tester) async {
+      final server = FakeServer({'/farm': farm(), '/friends/2/farm': theirs([growing]), '/friends/2/water': const Refusal(409, 'watered enough')});
+      await visit(tester, server);
+      expect(server.count('/friends/2/farm'), 1);
+      server.replies['/friends/2/farm'] = theirs([plot(1, crop: 'radish', readyAt: 4000, waterings: 3, mine: false)]);
+      await tester.tapAt(plotTap(tester, 1));
+      await frames(tester);
+      expect(find.text('Этой грядке воды уже хватит'), findsOneWidget);
+      expect(server.count('/friends/2/farm'), 2);
+      expect(gameOf(tester).tiles.whereType<PlotComponent>().elementAt(1).mark, isNull);
+      await close(tester);
+    });
+
     testWidgets('a level the client did not know about: the refusal is told, the farm stays', (tester) async {
       final server = FakeServer({
         '/friends/2/farm': theirs([plot(0, crop: 'watermelon', readyAt: 500)]),
@@ -558,6 +668,61 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('leaving the journal before it is marked as read still clears the badge at once', (tester) async {
+      final mark = Completer<Object?>();
+      final server = FakeServer({
+        '/events': [event(1, 'friend', unread: true)],
+        '/events/read': () => mark.future,
+        '/farm': farm(more: {'unreadEvents': 3}),
+      });
+      await openFarm(tester, server, farm(more: {'unreadEvents': 3}));
+      await tester.tap(find.text('Журнал'));
+      await frames(tester);
+      await tester.tap(find.byTooltip('Назад'));
+      await frames(tester);
+      expect(find.text('3'), findsOneWidget);
+      server.replies['/farm'] = farm();
+      mark.complete({'unreadEvents': 0});
+      await frames(tester);
+      expect(find.text('3'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('of two refreshes the later one wins, whichever answers first', (tester) async {
+      for (final lateFirst in [true, false]) {
+        final mark = Completer<Object?>(), old = Completer<Object?>(), fresh = Completer<Object?>();
+        final farms = [old, fresh].iterator;
+        final server = FakeServer({
+          '/events': [event(1, 'friend', unread: true)],
+          '/events/read': () => mark.future,
+          '/farm': () {
+            farms.moveNext();
+            return farms.current.future;
+          },
+        });
+        await openFarm(tester, server, farm(more: {'unreadEvents': 3}));
+        await tester.tap(find.text('Журнал'));
+        await frames(tester);
+        await tester.tap(find.byTooltip('Назад'));
+        await frames(tester);
+        mark.complete({'unreadEvents': 0});
+        await frames(tester);
+        expect(server.count('/farm'), 2);
+        for (final first in [lateFirst, !lateFirst]) {
+          first ? fresh.complete(farm()) : old.complete(farm(more: {'unreadEvents': 3}));
+          await frames(tester);
+        }
+        expect(find.text('3'), findsNothing, reason: 'the later one first: $lateFirst');
+        await close(tester);
+      }
+    });
+
+    testWidgets('waiting friend requests are counted on their button', (tester) async {
+      await openFarm(tester, FakeServer({}), farm(more: {'friendRequests': 2}));
+      expect(find.descendant(of: find.widgetWithText(GameButton, 'Соседи'), matching: find.text('2')), findsOneWidget);
+      await close(tester);
+    });
+
     testWidgets('the journal opens from its button, and the badge is refreshed after it', (tester) async {
       final server = FakeServer({'/events': [event(1, 'friend', unread: true)], '/farm': farm()});
       await openFarm(tester, server, farm(more: {'unreadEvents': 3}));
@@ -598,11 +763,48 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a friend request says what neighbours may do', (tester) async {
+    final server = FakeServer({
+      '/friends': <Object>[],
+      '/friend-requests': [{'id': 2, 'name': 'Борис', 'level': 5}],
+    });
+    await open(tester, FriendsScreen(api: server.api));
+    expect(find.textContaining('могут и унести часть урожая'), findsOneWidget);
+  });
+
+  testWidgets('the licence of the font can be read from the farm', (tester) async {
+    registerLicenses();
+    await openFarm(tester, FakeServer({}), farm());
+    await tester.tap(find.text('Anna'));
+    await frames(tester);
+    await tester.tap(find.text('Лицензии'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500))); // the page reads real assets
+    await frames(tester);
+    await tester.scrollUntilVisible(find.text('Nunito'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Nunito'));
+    await frames(tester);
+    expect(find.textContaining('SIL Open Font License'), findsWidgets);
+    await close(tester);
+  });
+
+  testWidgets('the licences open before signing in too', (tester) async {
+    await open(tester, LoginScreen(api: FakeServer({}).api, saveToken: (_) async {}, onLoggedIn: (_) {}));
+    await tester.tap(find.text('Лицензии'));
+    await frames(tester);
+    expect(find.byType(LicensePage), findsOneWidget);
+  });
+
   group('largest text on the narrowest phone', () {
     const size = Size(320, 568);
 
+    testWidgets('a million coins are written short', (tester) async {
+      await openFarm(tester, FakeServer({}), farm(more: {'coins': 1234567, 'name': 'Константин'}), size: size);
+      expect(find.text('1,2 млн'), findsOneWidget);
+      await close(tester);
+    });
+
     testWidgets('three buttons, each big enough, with labels on one line', (tester) async {
-      await openFarm(tester, FakeServer({}), farm(more: {'unreadEvents': 100}), size: size, text: 3.1);
+      await openFarm(tester, FakeServer({}), farm(more: {'unreadEvents': 100, 'friendRequests': 100, 'coins': 123456789}), size: size, text: 3.1);
       expect(tester.takeException(), isNull);
       for (final label in ['Готово', 'Соседи', 'Журнал']) {
         final button = tester.getSize(find.widgetWithText(GameButton, label));
