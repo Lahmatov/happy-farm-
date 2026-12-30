@@ -77,8 +77,9 @@ export class Game {
    * `clientId` is a random secret the device generates once per sign-up attempt. If the
    * reply was lost and the device retries with the same name and clientId, it gets its own
    * account back; anyone else with that name still gets "name taken".
+   * `beforeCreate` runs only when a new account is about to be made, and may refuse it by throwing.
    */
-  register(name: string, clientId?: string) {
+  register(name: string, clientId?: string, beforeCreate = () => {}) {
     return this.tx(() => {
       name = name.trim().normalize('NFC');
       if (BAD_NAME_CHARS.test(name)) throw new GameError(400, 'name has invisible chars');
@@ -89,6 +90,7 @@ export class Game {
         if (clientId && existing.client_id === clientId) return { token: existing.token, farm: this.farm(existing.id) };
         throw new GameError(409, 'name taken');
       }
+      beforeCreate();
       const token = randomBytes(24).toString('hex');
       const { lastInsertRowid } = this.db
         .prepare('INSERT INTO users (name, token, coins, unlocked_plots, client_id, name_key) VALUES (?, ?, ?, ?, ?, ?)')

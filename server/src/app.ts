@@ -45,9 +45,10 @@ interface AppOptions {
 export function createApp(game: Game, { trustedProxies = 0, now = () => performance.now() }: AppOptions = {}): Server {
   // Harvesting and replanting all 24 plots is 48 requests in a row, well within a player's burst.
   const perPlayer = new RateLimiter(120, 120, now);
-  // Catalogs and bad tokens. Generous, because a mobile network can put many players behind one address.
+  // Catalogs, bad tokens and every call of /register. Generous, because a mobile network can put many players behind one address.
   const perAddress = new RateLimiter(300, 300, now);
-  const registrations = new RateLimiter(10, 0.5, now);
+  // New accounts only: a taken name or a retry costs nothing here. A school class on one Wi-Fi fits in.
+  const registrations = new RateLimiter(30, 1, now);
   const limit = (limiter: RateLimiter, key: string | number) => {
     const wait = limiter.take(key);
     if (wait > 0) throw new TooManyRequests(wait);
@@ -55,6 +56,11 @@ export function createApp(game: Game, { trustedProxies = 0, now = () => performa
 
   const server = createServer(async (req, res) => {
     const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+      // Answered before a large upload ended (413, 429, an unknown route): close, or Node would go on receiving it.
+      // A small body is left to finish, because closing under a client that is still sending can lose the answer.
+      const uploading = !req.readableEnded
+        && ('transfer-encoding' in req.headers || Number(req.headers['content-length'] ?? 0) > MAX_BODY_BYTES);
+      if (uploading) headers = { ...headers, connection: 'close' };
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...headers });
       res.end(JSON.stringify(body));
     };
@@ -65,8 +71,7 @@ export function createApp(game: Game, { trustedProxies = 0, now = () => performa
       // Limits come before the body is read. Only a real player gets a bucket of their own, so
       // made-up tokens cannot escape the limit of the address.
       const userId = game.findByToken(req.headers.authorization?.replace(/^Bearer /, ''));
-      if (route === 'POST /register') limit(registrations, clientAddress(req, trustedProxies));
-      else if (userId !== undefined) limit(perPlayer, userId);
+      if (userId !== undefined && route !== 'POST /register') limit(perPlayer, userId);
       else limit(perAddress, clientAddress(req, trustedProxies));
       const body = req.method === 'POST' ? await readJson(req) : {};
       const auth = () => {
@@ -74,7 +79,10 @@ export function createApp(game: Game, { trustedProxies = 0, now = () => performa
         return userId;
       };
 
-      if (route === 'POST /register') return send(201, game.register(String(body.name ?? ''), body.clientId === undefined ? undefined : String(body.clientId)));
+      if (route === 'POST /register') return send(201, game.register(
+        String(body.name ?? ''), body.clientId === undefined ? undefined : String(body.clientId),
+        () => limit(registrations, clientAddress(req, trustedProxies)),
+      ));
       if (route === 'GET /catalog') return send(200, game.catalog());
       if (route === 'GET /animal-catalog') return send(200, game.animalCatalog());
       if (route === 'POST /animals/buy') return send(200, game.buyAnimal(auth(), int(body.slot, 'slot'), String(body.kind)));
@@ -109,8 +117,7 @@ export function createApp(game: Game, { trustedProxies = 0, now = () => performa
       send(404, { error: 'not found' });
     } catch (e) {
       if (e instanceof TooManyRequests) return send(429, { error: e.message }, { 'retry-after': String(e.retryAfter) });
-      // Closing stops the rest of a too large upload; otherwise Node would go on receiving it.
-      if (e instanceof GameError) return send(e.status, { error: e.message }, e.status === 413 ? { connection: 'close' } : {});
+      if (e instanceof GameError) return send(e.status, { error: e.message });
       console.error(e);
       send(500, { error: 'internal error' });
     }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
+import { Agent, request } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 import { createApp } from '../src/app.ts';
@@ -52,21 +52,21 @@ test('the number of remembered keys is bounded, and a busy key is not the one fo
 
 test('a key is forgotten once its bucket would be full again, and not before', () => {
   let ms = 0;
-  const limiter = new RateLimiter(10, 0.5, () => ms); // like /register: refills in 20 minutes
-  for (let i = 0; i < 10; i++) limiter.take('early');
+  const limiter = new RateLimiter(30, 1, () => ms); // like /register: refills in 30 minutes
+  for (let i = 0; i < 30; i++) limiter.take('early');
   ms = 60_000;
   limiter.take('late');
-  ms = 20 * 60_000 - 1;
+  ms = 30 * 60_000 - 1;
   limiter.dropExpired();
   assert.equal(limiter.size, 2);
-  ms = 20 * 60_000;
+  ms = 30 * 60_000;
   limiter.dropExpired();
   assert.equal(limiter.size, 1);
   assert.equal(limiter.take('late'), 0); // seen again: the time counts from the last request
-  ms = 21 * 60_000;
+  ms = 31 * 60_000;
   limiter.dropExpired();
   assert.equal(limiter.size, 1);
-  ms = 40 * 60_000;
+  ms = 60 * 60_000;
   limiter.dropExpired();
   assert.equal(limiter.size, 0);
 });
@@ -104,17 +104,34 @@ test('normal play never hits the limit', () => serve(async ({ game, call, bearer
   }
 }));
 
-test('registration has its own, stricter limit per address', () => serve(async ({ game, call, bearer, advance }) => {
-  for (let i = 0; i < 10; i++) assert.equal((await call('POST', '/register', { name: `Игрок${i}` })).status, 201);
-  const refused = await call('POST', '/register', { name: 'Лишний' });
-  assert.deepEqual([refused.status, refused.retryAfter], [429, '120']);
+test('30 new accounts at once per address, then one a minute', () => serve(async ({ game, call, bearer, advance }) => {
+  for (let i = 0; i < 30; i++) assert.equal((await call('POST', '/register', { name: `Игрок${i}` })).status, 201);
+  assert.deepEqual(await call('POST', '/register', { name: 'Лишний' }), { status: 429, retryAfter: '60', json: { error: 'too many requests' } });
   // A valid token does not open a way around it, and those already playing are not affected.
   const a = bearer(game.register('Анна').token);
   assert.equal((await call('POST', '/register', { name: 'Лишний' }, a)).status, 429);
   assert.equal((await call('GET', '/farm', undefined, a)).status, 200);
-  advance(120);
-  assert.equal((await call('POST', '/register', { name: 'Лишний' })).status, 201);
+  advance(60);
+  assert.equal((await call('POST', '/register', { name: 'Лишний' })).status, 201); // the refusals left nothing behind
   assert.equal((await call('POST', '/register', { name: 'Ещё' })).status, 429);
+}));
+
+test('refused names and retries do not use up new accounts, but count as ordinary requests', () => serve(async ({ call, bearer }) => {
+  const clientId = 'a'.repeat(32);
+  const first = await call('POST', '/register', { name: 'Анна', clientId });
+  for (let i = 0; i < 40; i++) {
+    assert.equal((await call('POST', '/register', { name: 'анна' })).status, 409);
+    assert.equal((await call('POST', '/register', { name: 'я' })).status, 400);
+    assert.equal((await call('POST', '/register', { name: 'Анна', clientId })).json.token, first.json.token);
+  }
+  for (let i = 1; i < 30; i++) assert.equal((await call('POST', '/register', { name: `Игрок${i}` })).status, 201);
+  assert.equal((await call('POST', '/register', { name: 'Лишний' })).status, 429);
+  // With no new accounts left, a lost reply can still be asked for again and a taken name is still explained.
+  assert.equal((await call('POST', '/register', { name: 'Анна', clientId })).json.token, first.json.token);
+  assert.equal((await call('POST', '/register', { name: 'Анна' })).status, 409);
+  for (let i = 1 + 120 + 29 + 3; i < 300; i++) assert.equal((await call('POST', '/register', { name: 'Анна' })).status, 409, String(i));
+  assert.equal((await call('POST', '/register', { name: 'Анна' })).status, 429);
+  assert.equal((await call('POST', '/register', { name: 'Анна' }, bearer(first.json.token))).status, 429); // a token is no way around
 }));
 
 test('made-up tokens share the limit of their address', () => serve(async ({ game, call, bearer }) => {
@@ -146,13 +163,13 @@ test('one address: IPv4 in IPv6 form is the same, an IPv6 network counts as one'
 test('over HTTP a forged X-Forwarded-For does not help to register more', async () => {
   const register = (s: any, i: number, forwarded: string) => s.call('POST', '/register', { name: `Игрок${i}` }, { 'x-forwarded-for': forwarded });
   await serve(async (s) => {
-    for (let i = 0; i < 10; i++) assert.equal((await register(s, i, `1.1.1.${i}`)).status, 201);
-    assert.equal((await register(s, 10, '1.1.1.99')).status, 429); // no proxy: the header is ignored
+    for (let i = 0; i < 30; i++) assert.equal((await register(s, i, `1.1.1.${i}`)).status, 201);
+    assert.equal((await register(s, 30, '1.1.1.99')).status, 429); // no proxy: the header is ignored
   });
   await serve(async (s) => {
-    for (let i = 0; i < 10; i++) assert.equal((await register(s, i, `6.6.6.${i}, 1.1.1.1`)).status, 201);
-    assert.equal((await register(s, 10, '6.6.6.99, 1.1.1.1')).status, 429);
-    assert.equal((await register(s, 10, '1.1.1.1, 2.2.2.2')).status, 201); // another player behind the same proxy
+    for (let i = 0; i < 30; i++) assert.equal((await register(s, i, `6.6.6.${i}, 1.1.1.1`)).status, 201);
+    assert.equal((await register(s, 30, '6.6.6.99, 1.1.1.1')).status, 429);
+    assert.equal((await register(s, 30, '1.1.1.1, 2.2.2.2')).status, 201); // another player behind the same proxy
   }, 1);
 });
 
@@ -177,15 +194,50 @@ test('a body over 100 KB is a 413 that reaches the client, whether or not its si
   assert.equal(game.farm(1).plots[0].cropId, 'radish');
 }));
 
-test('an endless upload is cut off', () => serve(async ({ port }) => {
-  const outcome = await new Promise<string>((resolve) => {
-    const req = request({ port, method: 'POST', path: '/register' }, (res) => res.resume());
+test('a refusal cuts off a large upload, and the client still gets the answer', () => serve(async ({ game, port, call, bearer }) => {
+  const token = game.register('Анна').token;
+  for (let i = 0; i < 120; i++) await call('GET', '/farm', undefined, bearer(token));
+  const upload = (method: string, path: string, headers: Record<string, string>) => new Promise<{ status?: number; retryAfter?: string; end: string }>((resolve) => {
+    let status: number | undefined;
+    let retryAfter: string | undefined;
+    const req = request({ port, method, path, headers: { ...bearer(token), ...headers } }, (res) => {
+      status = res.statusCode;
+      retryAfter = res.headers['retry-after'];
+      res.resume();
+    });
     const writer = setInterval(() => { if (!req.destroyed) req.write(Buffer.alloc(65_536)); }, 2);
-    const finish = (how: string) => { clearInterval(writer); clearTimeout(timeout); req.destroy(); resolve(how); };
-    const timeout = setTimeout(() => finish('still receiving'), 2000);
+    const finish = (end: string) => { clearInterval(writer); clearTimeout(timeout); req.destroy(); resolve({ status, retryAfter, end }); };
+    const timeout = setTimeout(() => finish('still receiving'), 1000);
     req.on('error', () => finish('cut')).on('close', () => finish('cut'));
   });
-  assert.equal(outcome, 'cut');
+  const anonymous = { authorization: '' };
+  for (const size of [{ 'transfer-encoding': 'chunked' }, { 'content-length': '1000000000' }] as Record<string, string>[]) {
+    assert.deepEqual(await upload('POST', '/plant', size), { status: 429, retryAfter: '1', end: 'cut' });
+    assert.deepEqual(await upload('POST', '/register', { ...anonymous, ...size }), { status: 413, retryAfter: undefined, end: 'cut' });
+    assert.deepEqual(await upload('PUT', '/plant', { ...anonymous, ...size }), { status: 404, retryAfter: undefined, end: 'cut' }); // the body is never read here
+  }
+}));
+
+test('a small request over the limit gets its 429 even if the body comes late, and the connection goes on', () => serve(async ({ game, port, call, bearer, advance }) => {
+  const auth = bearer(game.register('Анна').token);
+  for (let i = 0; i < 120; i++) await call('GET', '/farm', undefined, auth);
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  const body = JSON.stringify({ plot: 0, cropId: 'radish' });
+  const plant = () => new Promise<{ status?: number; retryAfter?: string; port?: number }>((resolve, reject) => {
+    const req = request({ agent, port, method: 'POST', path: '/plant', headers: { ...auth, 'content-length': body.length } }, (res) => {
+      const reply = { status: res.statusCode, retryAfter: res.headers['retry-after'], port: res.socket.localPort };
+      res.resume().on('end', () => resolve(reply));
+    });
+    req.on('error', reject);
+    req.flushHeaders();
+    setTimeout(() => req.end(body), 20); // the refusal is on its way before the body is
+  });
+  const refused = await plant();
+  assert.deepEqual([refused.status, refused.retryAfter], [429, '1']);
+  await new Promise((r) => setTimeout(r, 50));
+  advance(1);
+  assert.deepEqual(await plant(), { status: 200, retryAfter: undefined, port: refused.port });
+  agent.destroy();
 }));
 
 test('the body limit counts bytes, and a letter split between two chunks survives', () => serve(async ({ port, call }) => {
