@@ -59,7 +59,7 @@ class _LoginScreenState extends State<LoginScreen> {
         barrierDismissible: false, // it must be read
         builder: (c) => AlertDialog(
           scrollable: true, // large system text on a small phone
-          title: const Text('Вход не сохранён', textAlign: TextAlign.center),
+          title: const Text('Вход не записан', textAlign: TextAlign.center),
           content: const Text(
             'Телефон может не запомнить эту ферму. Играть можно, но если закрыть игру, возможно, придётся начать заново под другим именем.',
             textAlign: TextAlign.center,

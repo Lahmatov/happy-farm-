@@ -30,7 +30,7 @@ void main() {
     await tester.tap(find.byType(GameButton));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Вход не сохранён'), findsOneWidget);
+    expect(find.text('Вход не записан'), findsOneWidget);
     await tester.tap(find.text('Играть'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(loggedIn?.name, 'Anna');
