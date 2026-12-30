@@ -264,8 +264,59 @@ test('a newcomer gets next to nothing by watering and stealing at a rich neighbo
     const { coins, xp, level } = s.game.farm(s.boris);
     return [crop.id, coins - 200, xp, level];
   });
-  assert.deepEqual(best.slice(0, 2), [['radish', 24, 44, 1], ['wheat', 96, 44, 1]]);
+  assert.deepEqual(best.slice(0, 2), [['radish', 24, 40, 1], ['wheat', 96, 40, 1]]);
   for (const [id, ...got] of best.slice(2)) assert.deepEqual(got, [0, 20, 1], String(id));
+});
+
+test('20 thefts in any 24 hours give xp, over all neighbours together; coins are always paid', () => {
+  const s = setup();
+  const { game, anna, boris } = s;
+  const vera = s.player('Вера', 5000);
+  s.befriend(vera, boris);
+  s.db.exec('UPDATE users SET unlocked_plots = 24');
+  s.setXp(boris, 5000);
+  for (const owner of [anna, vera]) for (let i = 0; i < 24; i++) game.plant(owner, i, 'radish');
+  s.advance(60);
+  s.giveDog(anna);
+  s.setRoll(CAUGHT);
+  for (const i of [22, 23]) assert.equal(game.steal(boris, anna, i).caught, true); // no xp, so not one of the 20
+  s.setRoll(LUCKY);
+  for (let i = 0; i < 12; i++) assert.equal(game.steal(boris, anna, i).xp, 1);
+  for (let i = 0; i < 8; i++) assert.equal(game.steal(boris, vera, i).xp, 1);
+  const before = game.farm(boris);
+  const { earned, xp, farm } = game.steal(boris, vera, 8);
+  assert.deepEqual([earned, xp, farm.coins - before.coins, farm.xp - before.xp], [1, 0, 1, 0]);
+  s.clearJournal();
+  game.removeFriend(boris, vera);
+  s.befriend(boris, vera);
+  assert.equal(game.steal(boris, vera, 9).xp, 0);
+  s.advance(24 * HOUR - 1);
+  assert.equal(game.steal(boris, vera, 10).xp, 0);
+  s.advance(1);
+  assert.equal(game.steal(boris, vera, 11).xp, 1);
+});
+
+test('stolenByMe: only my own attempts, caught ones too, and only on this planting', () => {
+  const s = setup();
+  const { game, anna, boris } = s;
+  const vera = s.player('Вера');
+  s.befriend(vera, anna);
+  for (const i of [0, 1, 2]) game.plant(anna, i, 'radish');
+  s.advance(60);
+  s.giveDog(anna);
+  const seen = (who: number) => game.friendFarm(who, anna).plots.slice(0, 3).map((p) => p.stolenByMe);
+  assert.deepEqual(seen(boris), [false, false, false]);
+  game.steal(boris, anna, 0);
+  s.setRoll(CAUGHT);
+  game.steal(boris, anna, 1);
+  assert.deepEqual(seen(boris), [true, true, false]);
+  assert.deepEqual(seen(vera), [false, false, false]);
+  assert.ok(!('stolenByMe' in game.farm(anna).plots[0]));
+  game.harvest(anna, 0);
+  assert.deepEqual(seen(boris), [false, true, false]);
+  game.plant(anna, 0, 'radish');
+  assert.deepEqual(seen(boris), [false, true, false]);
+  assert.equal(game.water(boris, anna, 0).farm.plots[1].stolenByMe, true); // the same farm in every reply
 });
 
 // --- watering
@@ -458,7 +509,7 @@ test("a neighbour's farm does not show coins, gift or unread events", () => {
     assert.equal(farm.id, anna);
     assert.equal(farm.coins, 0);
     assert.equal(farm.dog, false);
-    for (const key of ['daily', 'unreadEvents', 'token']) assert.ok(!(key in farm), key);
+    for (const key of ['daily', 'unreadEvents', 'friendRequests', 'token']) assert.ok(!(key in farm), key);
   }
   assert.equal(game.farm(anna).coins, 195); // the zero is only in the reply
 });
@@ -474,6 +525,8 @@ test('a failure in the middle of a new operation leaves nothing half-done', () =
   s.setRoll(CAUGHT);
   const vera = s.player('Вера');
   game.requestFriend(vera, 'Анна');
+  const gleb = s.player('Глеб');
+  game.requestFriend(gleb, 'Анна');
   const tables = ['users', 'plots', 'steals', 'friends', 'friend_requests', 'events', 'waterings', 'recent_actions'];
   const snapshot = () => JSON.stringify(tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all()));
   const cases: [string, string, () => unknown][] = [
@@ -481,6 +534,7 @@ test('a failure in the middle of a new operation leaves nothing half-done', () =
     ['water', 'INSERT ON events', () => game.water(boris, anna, 3)],
     ['sendPhrase', 'INSERT ON events', () => game.sendPhrase(boris, anna, 'hello')],
     ['acceptFriend', 'INSERT ON events', () => game.acceptFriend(anna, vera)],
+    ['declineFriend', 'INSERT ON recent_actions', () => game.declineFriend(anna, gleb)],
     ['harvest', 'DELETE ON waterings', () => { s.advance(60); return game.harvest(anna, 3); }],
   ];
   for (const [name, when, run] of cases) {

@@ -22,7 +22,7 @@ test('migrations upgrade a database created before client_id existed, and run on
     assert.ok(cols.includes('client_id'));
     assert.ok(db.prepare('SELECT 1 FROM animals').all() !== undefined);
     assert.equal((db.prepare('SELECT coins FROM users').get() as { coins: number }).coins, 5);
-    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5);
+    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 7);
     db.close();
   }
 });
@@ -97,4 +97,44 @@ test('migration 5 opens a version 4 database without losing anything', () => {
     } else assert.equal(farm.plots[1].readyAt, 1270);
     db.close();
   }
+});
+
+test('migration 6 indexes incoming requests and keeps those already waiting', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'farm-')), 't.db');
+  let db = openDb(path);
+  let game = new Game(db);
+  const [anna, boris] = ['Анна', 'Борис'].map((n) => game.register(n).farm.id);
+  game.requestFriend(boris, 'Анна');
+  db.exec('DROP INDEX friend_requests_to; ALTER TABLE friend_requests DROP COLUMN at; PRAGMA user_version = 5'); // back to schema version 5
+  db.close();
+  db = openDb(path);
+  game = new Game(db);
+  assert.equal(game.farm(anna).friendRequests, 1);
+  const plan = db.prepare('EXPLAIN QUERY PLAN SELECT COUNT(*) FROM friend_requests WHERE to_id = 1').all() as { detail: string }[];
+  assert.match(plan[0].detail, /friend_requests_to/);
+  db.close();
+});
+
+test('migration 7 gives requests that were already waiting 14 days from the migration', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'farm-')), 't.db');
+  let db = openDb(path);
+  let t = 1000;
+  let game = new Game(db, () => t);
+  const [anna, boris] = ['Анна', 'Борис'].map((n) => game.register(n).farm.id);
+  game.requestFriend(boris, 'Анна');
+  db.exec('ALTER TABLE friend_requests DROP COLUMN at; PRAGMA user_version = 6'); // back to schema version 6
+  db.close();
+
+  const before = Math.floor(Date.now() / 1000);
+  openDb(path).close();
+  const after = Math.floor(Date.now() / 1000);
+  db = openDb(path); // opening again must not start the time anew
+  game = new Game(db, () => t);
+  const { at } = db.prepare('SELECT at FROM friend_requests').get() as { at: number };
+  assert.ok(at >= before && at <= after, `${at}`);
+  t = at + 14 * 24 * 3600 - 1;
+  assert.deepEqual(game.friendRequests(anna).map((f) => f.name), ['Борис']);
+  t += 1;
+  assert.deepEqual(game.friendRequests(anna), []);
+  db.close();
 });

@@ -2,8 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import {
   ANIMAL_BY_ID, ANIMAL_SLOTS, ANIMALS, CHEAPEST_SEED_PRICE, CROP_BY_ID, CROPS, DAILY_COINS, DAILY_STREAK_ENDS, DAILY_WAIT,
-  DOG_CATCH_CHANCE, DOG_PRICE, DOG_UNLOCK_LEVEL, MAX_WATERINGS, PHRASES, PHRASES_PER_HOUR, PLOT_UNLOCK_PRICE, START_COINS, START_PLOTS,
-  STEAL_MAX_SHARE, STEAL_SLICE, TOTAL_PLOTS, WATER_SHARE, WATER_XP_PER_DAY, levelForXp, type Crop,
+  DOG_CATCH_CHANCE, DOG_PRICE, DOG_UNLOCK_LEVEL, MAX_PENDING_REQUESTS, MAX_WATERINGS, PHRASES, PHRASES_PER_HOUR, PLOT_UNLOCK_PRICE, REQUEST_EXPIRES, START_COINS, START_PLOTS,
+  STEAL_MAX_SHARE, STEAL_SLICE, STEAL_XP_PER_DAY, TOTAL_PLOTS, WATER_SHARE, WATER_XP_PER_DAY, levelForXp, type Crop,
 } from './catalog.ts';
 import { nameKey } from './db.ts';
 import { Journal } from './journal.ts';
@@ -77,8 +77,9 @@ export class Game {
    * `clientId` is a random secret the device generates once per sign-up attempt. If the
    * reply was lost and the device retries with the same name and clientId, it gets its own
    * account back; anyone else with that name still gets "name taken".
+   * `beforeCreate` runs only when a new account is about to be made, and may refuse it by throwing.
    */
-  register(name: string, clientId?: string) {
+  register(name: string, clientId?: string, beforeCreate = () => {}) {
     return this.tx(() => {
       name = name.trim().normalize('NFC');
       if (BAD_NAME_CHARS.test(name)) throw new GameError(400, 'name has invisible chars');
@@ -89,6 +90,7 @@ export class Game {
         if (clientId && existing.client_id === clientId) return { token: existing.token, farm: this.farm(existing.id) };
         throw new GameError(409, 'name taken');
       }
+      beforeCreate();
       const token = randomBytes(24).toString('hex');
       const { lastInsertRowid } = this.db
         .prepare('INSERT INTO users (name, token, coins, unlocked_plots, client_id, name_key) VALUES (?, ?, ?, ?, ?, ?)')
@@ -99,10 +101,15 @@ export class Game {
     });
   }
 
+  findByToken(token: string | undefined): number | undefined {
+    if (!token) return undefined;
+    return (this.db.prepare('SELECT id FROM users WHERE token = ?').get(token) as { id: number } | undefined)?.id;
+  }
+
   authenticate(token: string | undefined): number {
-    const row = token && (this.db.prepare('SELECT id FROM users WHERE token = ?').get(token) as { id: number } | undefined);
-    if (!row) throw new GameError(401, 'unauthorized');
-    return row.id;
+    const id = this.findByToken(token);
+    if (id === undefined) throw new GameError(401, 'unauthorized');
+    return id;
   }
 
   private user(id: number): UserRow {
@@ -145,6 +152,7 @@ export class Game {
     return {
       ...this.publicFarm(u), plots: this.plots(u).map((p) => this.plotView(u, p)), coins: u.coins,
       dogPrice: DOG_PRICE, dogUnlockLevel: DOG_UNLOCK_LEVEL, unreadEvents: this.journal.unread(userId), daily: this.daily(u),
+      friendRequests: this.countRequests('to_id', userId),
     };
   }
 
@@ -278,7 +286,11 @@ export class Game {
       // Rounding down can cost the owner one unit more than the thief gets; the journal tells the owner's side.
       const lost = unitsLeft(crop, p.stolen_share) - unitsLeft(crop, p.stolen_share + STEAL_SLICE);
       this.journal.add(ownerId, 'steal', thiefId, this.now(), { cropId: crop.id, amount: lost, coins: lost * crop.sellPrice });
-      const xp = Math.max(1, Math.floor(crop.xp / 5));
+      let xp = 0;
+      if (this.countRecent(thiefId, 'steal_xp', DAY) < STEAL_XP_PER_DAY) {
+        xp = Math.max(1, Math.floor(crop.xp / 5));
+        this.addRecent(thiefId, 'steal_xp', ownerId);
+      }
       this.db.prepare('UPDATE users SET coins = coins + ?, xp = xp + ? WHERE id = ?').run(earned, xp, thiefId);
       return { amount, earned, xp, caught: false, fine: 0, farm: this.farm(thiefId) };
     });
@@ -289,7 +301,7 @@ export class Game {
       if (!this.areFriends(helperId, ownerId)) throw new GameError(403, 'not friends');
       const p = this.plot(ownerId, idx);
       if (!p.crop_id || this.ready(p)) throw new GameError(409, 'nothing to water');
-      if (this.wateredBy(helperId, ownerId).has(idx)) throw new GameError(409, 'already watered');
+      if (this.plotsTouched('waterings', helperId, ownerId).has(idx)) throw new GameError(409, 'already watered');
       if (p.waterings >= MAX_WATERINGS) throw new GameError(409, 'watered enough');
       this.db.prepare('INSERT INTO waterings VALUES (?, ?, ?, ?)').run(ownerId, idx, p.planted_at, helperId);
       let xp = 0;
@@ -306,10 +318,11 @@ export class Game {
     });
   }
 
-  /** Plots of `ownerId` whose current planting this helper has watered. */
-  private wateredBy(helperId: number, ownerId: number): Set<number> {
-    const rows = this.db.prepare(`SELECT idx FROM plots JOIN waterings w ON w.plot_user_id = user_id AND w.plot_idx = idx
-      AND w.planted_at = plots.planted_at WHERE user_id = ? AND w.helper_id = ?`).all(ownerId, helperId) as { idx: number }[];
+  /** Plots of `ownerId` whose current planting this visitor has watered, or tried to steal from. */
+  private plotsTouched(table: 'waterings' | 'steals', visitorId: number, ownerId: number): Set<number> {
+    const visitor = table === 'waterings' ? 'helper_id' : 'thief_id';
+    const rows = this.db.prepare(`SELECT idx FROM plots JOIN ${table} t ON t.plot_user_id = user_id AND t.plot_idx = idx
+      AND t.planted_at = plots.planted_at WHERE user_id = ? AND t.${visitor} = ?`).all(ownerId, visitorId) as { idx: number }[];
     return new Set(rows.map((r) => r.idx));
   }
 
@@ -411,15 +424,27 @@ export class Game {
       if (!f) throw new GameError(404, 'user not found');
       if (f.id === userId) throw new GameError(400, 'cannot befriend yourself');
       if (this.hasRequest(f.id, userId)) this.befriend(userId, f.id);
-      else if (!this.areFriends(userId, f.id)) {
-        this.db.prepare('INSERT OR IGNORE INTO friend_requests VALUES (?, ?)').run(userId, f.id);
+      else if (!this.areFriends(userId, f.id) && !this.hasRequest(userId, f.id)) {
+        if (this.countRecent(userId, 'declined', DAY, f.id) > 0) throw new GameError(409, 'asked recently');
+        if (this.countRequests('from_id', userId) >= MAX_PENDING_REQUESTS) throw new GameError(409, 'too many requests pending');
+        this.db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND at <= ?').run(userId, this.requestsSince());
+        this.db.prepare('INSERT INTO friend_requests VALUES (?, ?, ?)').run(userId, f.id, this.now());
       }
       return { status: this.areFriends(userId, f.id) ? 'friends' : 'sent', friends: this.friends(userId) };
     });
   }
 
+  /** Requests sent at this moment or earlier have expired: everywhere they count as absent. */
+  private requestsSince(): number {
+    return this.now() - REQUEST_EXPIRES;
+  }
+
   private hasRequest(fromId: number, toId: number): boolean {
-    return !!this.db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ?').get(fromId, toId);
+    return !!this.db.prepare('SELECT 1 FROM friend_requests WHERE from_id = ? AND to_id = ? AND at > ?').get(fromId, toId, this.requestsSince());
+  }
+
+  private countRequests(side: 'from_id' | 'to_id', userId: number): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM friend_requests WHERE ${side} = ? AND at > ?`).get(userId, this.requestsSince()) as { n: number }).n;
   }
 
   private deleteRequests(a: number, b: number): void {
@@ -437,7 +462,8 @@ export class Game {
 
   /** Requests waiting for this player's answer. */
   friendRequests(userId: number) {
-    return this.players('SELECT u.id, u.name, u.xp FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ORDER BY u.name', userId);
+    return this.players('SELECT u.id, u.name, u.xp FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? AND r.at > ? ORDER BY u.name',
+      userId, this.requestsSince());
   }
 
   acceptFriend(userId: number, fromId: number) {
@@ -450,8 +476,13 @@ export class Game {
   }
 
   declineFriend(userId: number, fromId: number) {
-    this.db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?').run(fromId, userId);
-    return this.friendRequests(userId);
+    return this.tx(() => {
+      const waiting = this.hasRequest(fromId, userId);
+      this.db.prepare('DELETE FROM friend_requests WHERE from_id = ? AND to_id = ?').run(fromId, userId);
+      // Kept against the asker only: the player who declined may still invite them. A repeated decline changes nothing.
+      if (waiting) this.addRecent(fromId, 'declined', userId);
+      return this.friendRequests(userId);
+    });
   }
 
   removeFriend(userId: number, friendId: number) {
@@ -467,18 +498,21 @@ export class Game {
     return this.players('SELECT u.id, u.name, u.xp FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.name', userId);
   }
 
-  private players(sql: string, userId: number) {
-    return this.db.prepare(sql).all(userId).map((r: any) => ({ id: r.id, name: r.name, level: levelForXp(r.xp) }));
+  private players(sql: string, ...params: number[]) {
+    return this.db.prepare(sql).all(...params).map((r: any) => ({ id: r.id, name: r.name, level: levelForXp(r.xp) }));
   }
 
   friendFarm(userId: number, friendId: number) {
     if (!this.areFriends(userId, friendId)) throw new GameError(403, 'not friends');
     const u = this.user(friendId);
-    const mine = this.wateredBy(userId, friendId);
+    const watered = this.plotsTouched('waterings', userId, friendId);
+    const stolen = this.plotsTouched('steals', userId, friendId);
     return {
       ...this.publicFarm(u),
       coins: 0, // private, but released clients need the field
-      plots: this.plots(u).map((p) => ({ ...this.plotView(u, p), waterings: p.waterings, wateredByMe: mine.has(p.idx) })),
+      plots: this.plots(u).map((p) => ({
+        ...this.plotView(u, p), waterings: p.waterings, wateredByMe: watered.has(p.idx), stolenByMe: stolen.has(p.idx),
+      })),
     };
   }
 }

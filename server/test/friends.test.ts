@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app.ts';
 import { openDb } from '../src/db.ts';
-import { Game } from '../src/game.ts';
+import { Game, GameError } from '../src/game.ts';
 
 function setup() {
   let t = 1000;
@@ -68,6 +68,114 @@ test('removing a friend ends it for both, and coming back needs a new consent', 
   assert.equal(game.requestFriend(boris, 'Анна').status, 'sent');
 });
 
+const DAY = 24 * 3600;
+const conflict = (message: string) => (e: unknown) => e instanceof GameError && e.status === 409 && e.message === message;
+
+test('after a refusal the same player waits 24 hours, whatever they try meanwhile', () => {
+  const { game, anna, boris, advance } = setup();
+  const vera = game.authenticate(game.register('Вера').token);
+  game.requestFriend(boris, 'Анна');
+  game.requestFriend(vera, 'Анна');
+  game.declineFriend(anna, boris);
+  assert.throws(() => game.requestFriend(boris, 'Анна'), conflict('asked recently'));
+  assert.deepEqual(names(game.friendRequests(anna)), ['Вера']); // a refusal touches nobody else
+  assert.equal(game.requestFriend(boris, 'Вера').status, 'sent'); // and other owners can be asked
+  game.removeFriend(boris, anna); // this also withdraws requests, but must not lift the pause
+  advance(DAY - 1);
+  game.declineFriend(anna, boris); // a repeated refusal does not make the pause longer
+  assert.throws(() => game.requestFriend(boris, 'Анна'), conflict('asked recently'));
+  advance(1);
+  assert.equal(game.requestFriend(boris, 'Анна').status, 'sent');
+  assert.deepEqual(names(game.friendRequests(anna)), ['Борис', 'Вера']);
+});
+
+test('refusing somebody who has not asked does not stop them from asking', () => {
+  const { game, anna, boris } = setup();
+  game.declineFriend(anna, boris);
+  assert.equal(game.requestFriend(boris, 'Анна').status, 'sent');
+});
+
+test('the owner who refused can still invite, and the refused player can agree either way', () => {
+  for (const agree of ['accept', 'ask back'] as const) {
+    const { game, anna, boris } = setup();
+    game.requestFriend(boris, 'Анна');
+    game.declineFriend(anna, boris);
+    assert.equal(game.requestFriend(anna, 'Борис').status, 'sent');
+    if (agree === 'accept') game.acceptFriend(boris, anna);
+    else assert.equal(game.requestFriend(boris, 'Анна').status, 'friends');
+    assert.deepEqual(names(game.friends(anna)), ['Борис']);
+  }
+});
+
+test('at most 20 requests wait for an answer; repeating one or being answered is fine', () => {
+  const { game, anna, boris } = setup();
+  const others = Array.from({ length: 21 }, (_, i) => game.authenticate(game.register(`Сосед${i}`).token));
+  for (let i = 0; i < 20; i++) game.requestFriend(boris, `Сосед${i}`);
+  assert.throws(() => game.requestFriend(boris, 'Сосед20'), conflict('too many requests pending'));
+  assert.equal(game.requestFriend(boris, 'Сосед0').status, 'sent'); // a retry after a lost reply
+  game.requestFriend(anna, 'Борис');
+  assert.equal(game.requestFriend(boris, 'Анна').status, 'friends'); // agreeing takes no place
+  assert.equal(game.requestFriend(anna, 'Сосед20').status, 'sent'); // the limit is personal
+  game.acceptFriend(others[0], boris);
+  assert.equal(game.requestFriend(boris, 'Сосед20').status, 'sent');
+});
+
+test('an unanswered request expires after 14 days everywhere, and can be sent again at once', () => {
+  const { game, anna, boris, advance } = setup();
+  game.requestFriend(boris, 'Анна');
+  advance(13 * DAY);
+  game.requestFriend(boris, 'Анна'); // repeating it does not prolong it
+  advance(DAY - 1);
+  assert.deepEqual(names(game.friendRequests(anna)), ['Борис']);
+  assert.equal(game.farm(anna).friendRequests, 1);
+  advance(1);
+  assert.deepEqual(game.friendRequests(anna), []);
+  assert.equal(game.farm(anna).friendRequests, 0);
+  assert.throws(() => game.acceptFriend(anna, boris), /no such request/);
+  assert.deepEqual(game.declineFriend(anna, boris), []); // a late refusal is not a refusal: no pause
+  assert.equal(game.requestFriend(boris, 'Анна').status, 'sent');
+  assert.equal(game.farm(anna).friendRequests, 1);
+  assert.deepEqual(names(game.acceptFriend(anna, boris)), ['Борис']);
+});
+
+test('an expired request can be replaced without a refusal, and is not consent to a later one', () => {
+  const { game, anna, boris, advance } = setup();
+  game.requestFriend(boris, 'Анна');
+  advance(14 * DAY);
+  assert.equal(game.requestFriend(anna, 'Борис').status, 'sent'); // his old request does not make them friends
+  assert.deepEqual(game.friends(anna), []);
+  game.declineFriend(boris, anna);
+  assert.equal(game.requestFriend(boris, 'Анна').status, 'sent'); // the old row is still there and does not get in the way
+  assert.deepEqual(names(game.friendRequests(anna)), ['Борис']);
+});
+
+test('expired requests free their places among the 20', () => {
+  const { game, boris, advance } = setup();
+  for (let i = 0; i <= 21; i++) game.register(`Сосед${i}`);
+  game.requestFriend(boris, 'Сосед0');
+  advance(DAY);
+  for (let i = 1; i < 20; i++) game.requestFriend(boris, `Сосед${i}`);
+  advance(13 * DAY - 1);
+  assert.throws(() => game.requestFriend(boris, 'Сосед20'), conflict('too many requests pending'));
+  advance(1);
+  assert.equal(game.requestFriend(boris, 'Сосед20').status, 'sent');
+  assert.throws(() => game.requestFriend(boris, 'Сосед21'), conflict('too many requests pending')); // only one place was free
+});
+
+test('the farm counts incoming requests only, and neighbours do not see the number', () => {
+  const { game, anna, boris } = setup();
+  const vera = game.authenticate(game.register('Вера').token);
+  assert.equal(game.farm(anna).friendRequests, 0);
+  game.requestFriend(boris, 'Анна');
+  game.requestFriend(vera, 'Анна');
+  assert.deepEqual([anna, boris].map((p) => game.farm(p).friendRequests), [2, 0]);
+  game.acceptFriend(anna, boris);
+  assert.equal(game.farm(anna).friendRequests, 1);
+  assert.ok(!('friendRequests' in game.friendFarm(boris, anna)));
+  game.declineFriend(anna, vera);
+  assert.equal(game.farm(anna).friendRequests, 0);
+});
+
 test('friendships made before requests existed survive the migration', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'farm-')), 't.db');
   let db = openDb(path);
@@ -111,7 +219,10 @@ test('friend request routes work over HTTP and need a token', async () => {
     assert.deepEqual((await call('GET', '/friend-requests', vera.token)).json, [{ id: gleb.farm.id, name: 'Глеб', level: 1 }]);
     assert.deepEqual((await call('POST', decline, vera.token)).json, []);
     assert.equal((await call('POST', accept, vera.token)).status, 404);
-    await call('POST', '/friends', gleb.token, { name: 'Вера' });
+    assert.deepEqual(await call('POST', '/friends', gleb.token, { name: 'Вера' }), { status: 409, json: { error: 'asked recently' } });
+    await call('POST', '/friends', vera.token, { name: 'Глеб' }); // she may still invite him
+    assert.equal((await call('GET', '/farm', gleb.token)).json.friendRequests, 1);
+    assert.deepEqual(names((await call('POST', `/friend-requests/${vera.farm.id}/accept`, gleb.token)).json), ['Вера']);
     assert.deepEqual(names((await call('POST', accept, vera.token)).json), ['Глеб']);
     assert.deepEqual((await call('POST', remove, vera.token)).json, []);
   } finally {
