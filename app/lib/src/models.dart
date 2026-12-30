@@ -44,6 +44,9 @@ class Plot {
   final bool? wateredByMe;
   final int waterings;
 
+  /// We have already tried to take this crop of a neighbour; one try is all we get.
+  final bool stolenByMe;
+
   const Plot({
     required this.index,
     required this.unlocked,
@@ -53,6 +56,7 @@ class Plot {
     this.ready = false,
     this.wateredByMe,
     this.waterings = 0,
+    this.stolenByMe = false,
   });
 
   /// The server takes one watering from each player and this many in all.
@@ -68,6 +72,7 @@ class Plot {
         ready: j['ready'] as bool,
         wateredByMe: j['wateredByMe'] as bool?,
         waterings: j['waterings'] as int? ?? 0,
+        stolenByMe: j['stolenByMe'] as bool? ?? false,
       );
 }
 
@@ -214,6 +219,7 @@ class Farm {
   final int? dogPrice;
   final int dogUnlockLevel;
   final int unreadEvents;
+  final int friendRequests; // players waiting for our answer
   final Daily? daily;
 
   const Farm({
@@ -231,6 +237,7 @@ class Farm {
     this.dogPrice,
     this.dogUnlockLevel = 1,
     this.unreadEvents = 0,
+    this.friendRequests = 0,
     this.daily,
   });
 
@@ -251,6 +258,7 @@ class Farm {
         dogPrice: j['dogPrice'] as int?,
         dogUnlockLevel: j['dogUnlockLevel'] as int? ?? 1,
         unreadEvents: j['unreadEvents'] as int? ?? 0,
+        friendRequests: j['friendRequests'] as int? ?? 0,
         daily: j['daily'] == null ? null : Daily.fromJson(j['daily'] as Map<String, dynamic>),
       );
 }

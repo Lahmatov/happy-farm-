@@ -317,6 +317,8 @@ class _RequestCard extends StatelessWidget {
         children: [
           _Person(from, 'Хочет стать соседом. Уровень ${from.level}'),
           const SizedBox(height: 6),
+          const Text('Соседи помогают поливать, но могут и унести часть урожая.', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          const SizedBox(height: 6),
           OverflowBar(
             alignment: MainAxisAlignment.end,
             overflowAlignment: OverflowBarAlignment.end,

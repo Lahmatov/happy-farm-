@@ -34,7 +34,7 @@ class FarmGame extends FlameGame with ScaleDetector {
 
   Iterable<IsoTile> get tiles => _plots.values.cast<IsoTile>().followedBy(_animals.values).followedBy([?_dog]);
 
-  /// Crops of a neighbour that we may not steal yet: ripe ones do not invite a tap.
+  /// Crops of a neighbour that we may not steal yet: ripe ones carry a lock.
   Set<String> closedCrops = const {};
 
   /// The tile whose time card is open, and the part of the screen the card covers.

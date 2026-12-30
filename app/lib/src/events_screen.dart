@@ -17,7 +17,10 @@ class EventsScreen extends StatefulWidget {
 
   /// The clock of the server, which also stamps the events.
   final int Function() serverNow;
-  const EventsScreen({super.key, required this.api, required this.crops, required this.serverNow});
+
+  /// The server has marked the events as read. The player may have left the screen by then.
+  final VoidCallback? onRead;
+  const EventsScreen({super.key, required this.api, required this.crops, required this.serverNow, this.onRead});
 
   @override
   State<EventsScreen> createState() => _EventsScreenState();
@@ -64,6 +67,7 @@ class _EventsScreenState extends State<EventsScreen> {
   Future<void> _markRead(List<FarmEvent> events) async {
     try {
       await widget.api.readEvents(events.map((e) => e.id).reduce((a, b) => a > b ? a : b));
+      widget.onRead?.call();
     } on ApiException {
       // They stay unread and are marked the next time.
     }

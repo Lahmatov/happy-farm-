@@ -123,18 +123,18 @@ class Meadow extends StatelessWidget {
       );
 }
 
-/// A number that counts up or down to its new value.
-class RollingNumber extends StatelessWidget {
+/// A sum of coins that counts up or down to its new value.
+class RollingCoins extends StatelessWidget {
   final int value;
   final TextStyle style;
-  const RollingNumber(this.value, {super.key, required this.style});
+  const RollingCoins(this.value, {super.key, required this.style});
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
         tween: Tween(end: value.toDouble()),
         duration: const Duration(milliseconds: 380),
         curve: Curves.easeOut,
-        builder: (_, v, _) => Text('${v.round()}', style: style, maxLines: 1),
+        builder: (_, v, _) => Text(formatCoins(v.round()), semanticsLabel: '$value', style: style, maxLines: 1),
       );
 }
 
@@ -194,7 +194,10 @@ class LevelStar extends StatelessWidget {
 class Hud extends StatelessWidget {
   static const height = 60.0;
   final Farm farm;
-  const Hud({super.key, required this.farm});
+
+  /// A tap on the panel with the name.
+  final VoidCallback? onAbout;
+  const Hud({super.key, required this.farm, this.onAbout});
 
   @override
   Widget build(BuildContext context) {
@@ -209,34 +212,42 @@ class Hud extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                Container(
-                  height: 52,
-                  margin: const EdgeInsets.only(left: 22),
-                  padding: const EdgeInsets.fromLTRB(42, 2, 10, 5),
-                  decoration: panel(),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(child: Text(farm.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _heavy.copyWith(fontSize: 16, height: 1.25))),
-                      Semantics(
-                        label: 'Опыт: ${xp.have} из ${xp.need}',
-                        excludeSemantics: true,
-                        child: ProgressPill(
-                          key: ValueKey(farm.level), // a new level starts a new bar instead of running backwards
-                          levelProgress(farm.xp, farm.level),
-                          height: 19,
-                          child: FittedBox(child: Text('${xp.have} / ${xp.need}', style: _heavy.copyWith(fontSize: 12.5, height: 1.1, color: Palette.white, shadows: outline(Palette.ink, 1.1)))),
-                        ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onAbout,
+              child: Semantics(
+                button: true,
+                hint: 'Об игре',
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    Container(
+                      height: 52,
+                      margin: const EdgeInsets.only(left: 22),
+                      padding: const EdgeInsets.fromLTRB(42, 2, 10, 5),
+                      decoration: panel(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(child: Text(farm.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _heavy.copyWith(fontSize: 16, height: 1.25))),
+                          Semantics(
+                            label: 'Опыт: ${xp.have} из ${xp.need}',
+                            excludeSemantics: true,
+                            child: ProgressPill(
+                              key: ValueKey(farm.level), // a new level starts a new bar instead of running backwards
+                              levelProgress(farm.xp, farm.level),
+                              height: 19,
+                              child: FittedBox(child: Text('${xp.have} / ${xp.need}', style: _heavy.copyWith(fontSize: 12.5, height: 1.1, color: Palette.white, shadows: outline(Palette.ink, 1.1)))),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    LevelStar(farm.level),
+                  ],
                 ),
-                LevelStar(farm.level),
-              ],
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -247,7 +258,7 @@ class Hud extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const SpriteThumb('icon_coin', size: 38),
               const SizedBox(width: 5),
-              RollingNumber(farm.coins, style: _heavy.copyWith(fontSize: 22)),
+              RollingCoins(farm.coins, style: _heavy.copyWith(fontSize: 22)),
             ]),
           ),
         ],

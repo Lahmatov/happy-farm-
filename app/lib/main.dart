@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'src/about.dart';
 import 'src/api.dart';
 import 'src/farm_screen.dart';
 import 'src/login_screen.dart';
@@ -12,10 +13,17 @@ import 'src/widgets.dart';
 const _apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:3000');
 const _tokenKey = 'token';
 
-void main() => runApp(const HappyFarmApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized(); // the licence text is an asset
+  registerLicenses();
+  runApp(const HappyFarmApp());
+}
 
 class HappyFarmApp extends StatefulWidget {
-  const HappyFarmApp({super.key});
+  // Handed in by tests.
+  final ApiClient? api;
+  final ReadyReminder? reminder;
+  const HappyFarmApp({super.key, this.api, this.reminder});
 
   @override
   State<HappyFarmApp> createState() => _HappyFarmAppState();
@@ -23,8 +31,8 @@ class HappyFarmApp extends StatefulWidget {
 
 class _HappyFarmAppState extends State<HappyFarmApp> {
   final _storage = const FlutterSecureStorage(); // iOS Keychain
-  final _api = ApiClient(baseUrl: _apiUrl);
-  final _reminder = ReadyReminder(LocalNotificationScheduler());
+  late final _api = widget.api ?? ApiClient(baseUrl: _apiUrl);
+  late final _reminder = widget.reminder ?? ReadyReminder(LocalNotificationScheduler());
   late Future<Farm?> _start = _restoreSession();
   Farm? _farm;
 
@@ -38,6 +46,7 @@ class _HappyFarmAppState extends State<HappyFarmApp> {
       // Only a rejected token logs the player out; a network error must not.
       if (e.status == 401) {
         await _storage.delete(key: _tokenKey);
+        _reminder.cancel();
         return null;
       }
       rethrow;
