@@ -22,7 +22,7 @@ test('migrations upgrade a database created before client_id existed, and run on
     assert.ok(cols.includes('client_id'));
     assert.ok(db.prepare('SELECT 1 FROM animals').all() !== undefined);
     assert.equal((db.prepare('SELECT coins FROM users').get() as { coins: number }).coins, 5);
-    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5);
+    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6);
     db.close();
   }
 });
@@ -97,4 +97,20 @@ test('migration 5 opens a version 4 database without losing anything', () => {
     } else assert.equal(farm.plots[1].readyAt, 1270);
     db.close();
   }
+});
+
+test('migration 6 indexes incoming requests and keeps those already waiting', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'farm-')), 't.db');
+  let db = openDb(path);
+  let game = new Game(db);
+  const [anna, boris] = ['Анна', 'Борис'].map((n) => game.register(n).farm.id);
+  game.requestFriend(boris, 'Анна');
+  db.exec('DROP INDEX friend_requests_to; PRAGMA user_version = 5'); // back to schema version 5
+  db.close();
+  db = openDb(path);
+  game = new Game(db);
+  assert.equal(game.farm(anna).friendRequests, 1);
+  const plan = db.prepare('EXPLAIN QUERY PLAN SELECT COUNT(*) FROM friend_requests WHERE to_id = 1').all() as { detail: string }[];
+  assert.match(plan[0].detail, /friend_requests_to/);
+  db.close();
 });

@@ -1,13 +1,28 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Game } from './game.ts';
 import { GameError } from './game.ts';
+import { RateLimiter, clientAddress } from './limits.ts';
+
+const MAX_BODY_BYTES = 100_000;
+const FORGET_EVERY_MS = 60_000;
+
+class TooManyRequests extends GameError {
+  retryAfter: number;
+  constructor(retryAfter: number) {
+    super(429, 'too many requests');
+    this.retryAfter = retryAfter;
+  }
+}
 
 async function readJson(req: IncomingMessage): Promise<any> {
-  let raw = '';
+  const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 1e5) throw new GameError(413, 'body too large');
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new GameError(413, 'body too large');
+    chunks.push(chunk);
   }
+  const raw = Buffer.concat(chunks).toString(); // decoded whole: a chunk may end in the middle of a letter
   let body: unknown;
   try { body = raw ? JSON.parse(raw) : {}; } catch { throw new GameError(400, 'bad json'); }
   // `null`, an array or a bare value is valid JSON, but no route takes one.
@@ -20,17 +35,44 @@ const int = (v: unknown, name: string): number => {
   return v;
 };
 
-export function createApp(game: Game): Server {
-  return createServer(async (req, res) => {
-    const send = (status: number, body: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+interface AppOptions {
+  /** Reverse proxies of ours in front of the server. */
+  trustedProxies?: number;
+  /** Milliseconds, for the request limits only. */
+  now?: () => number;
+}
+
+export function createApp(game: Game, { trustedProxies = 0, now = () => performance.now() }: AppOptions = {}): Server {
+  // Harvesting and replanting all 24 plots is 48 requests in a row, well within a player's burst.
+  const perPlayer = new RateLimiter(120, 120, now);
+  // Catalogs and bad tokens. Generous, because a mobile network can put many players behind one address.
+  const perAddress = new RateLimiter(300, 300, now);
+  const registrations = new RateLimiter(10, 0.5, now);
+  const limit = (limiter: RateLimiter, key: string | number) => {
+    const wait = limiter.take(key);
+    if (wait > 0) throw new TooManyRequests(wait);
+  };
+
+  const server = createServer(async (req, res) => {
+    const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...headers });
       res.end(JSON.stringify(body));
     };
     try {
-      const url = new URL(req.url ?? '/', 'http://x');
+      const url = URL.parse(req.url ?? '/', 'http://x');
+      if (!url) throw new GameError(400, 'bad url');
       const route = `${req.method} ${url.pathname}`;
+      // Limits come before the body is read. Only a real player gets a bucket of their own, so
+      // made-up tokens cannot escape the limit of the address.
+      const userId = game.findByToken(req.headers.authorization?.replace(/^Bearer /, ''));
+      if (route === 'POST /register') limit(registrations, clientAddress(req, trustedProxies));
+      else if (userId !== undefined) limit(perPlayer, userId);
+      else limit(perAddress, clientAddress(req, trustedProxies));
       const body = req.method === 'POST' ? await readJson(req) : {};
-      const auth = () => game.authenticate(req.headers.authorization?.replace(/^Bearer /, ''));
+      const auth = () => {
+        if (userId === undefined) throw new GameError(401, 'unauthorized');
+        return userId;
+      };
 
       if (route === 'POST /register') return send(201, game.register(String(body.name ?? ''), body.clientId === undefined ? undefined : String(body.clientId)));
       if (route === 'GET /catalog') return send(200, game.catalog());
@@ -66,9 +108,14 @@ export function createApp(game: Game): Server {
       }
       send(404, { error: 'not found' });
     } catch (e) {
-      if (e instanceof GameError) return send(e.status, { error: e.message });
+      if (e instanceof TooManyRequests) return send(429, { error: e.message }, { 'retry-after': String(e.retryAfter) });
+      // Closing stops the rest of a too large upload; otherwise Node would go on receiving it.
+      if (e instanceof GameError) return send(e.status, { error: e.message }, e.status === 413 ? { connection: 'close' } : {});
       console.error(e);
       send(500, { error: 'internal error' });
     }
   });
+  // On a timer and not on the next request: an address must be forgotten even if nobody comes.
+  const forget = setInterval(() => [perPlayer, perAddress, registrations].forEach((l) => l.dropExpired()), FORGET_EVERY_MS).unref();
+  return server.on('close', () => clearInterval(forget));
 }

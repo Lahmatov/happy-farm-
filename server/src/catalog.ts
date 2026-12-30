@@ -35,6 +35,10 @@ export const PLOT_UNLOCK_PRICE = 500;
 // A neighbour can steal this share of the crop in total, each thief takes a slice.
 export const STEAL_MAX_SHARE = 0.5;
 export const STEAL_SLICE = 0.1;
+// Thefts that pay XP to one thief per 24 hours, so several rich friends cannot boost a newcomer.
+export const STEAL_XP_PER_DAY = 20;
+
+export const MAX_PENDING_REQUESTS = 20; // friend requests one player has sent and nobody answered yet
 
 export const DOG_PRICE = 1000;
 export const DOG_UNLOCK_LEVEL = 3;

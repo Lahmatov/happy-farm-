@@ -106,6 +106,8 @@ const MIGRATIONS: string[] = [
     at INTEGER NOT NULL
   );
   CREATE INDEX recent_actions_actor ON recent_actions (actor_id, kind, at)`,
+  // 6: every GET /farm counts incoming requests; the primary key only helps with outgoing ones.
+  'CREATE INDEX friend_requests_to ON friend_requests (to_id)',
 ];
 
 function migrate(db: DatabaseSync): void {
